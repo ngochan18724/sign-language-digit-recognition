@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign Digit Recognition — GitHub Pages Live Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, Arial, sans-serif;
+      max-width: 780px;
+      margin: 24px auto;
+      padding: 0 16px;
+      color: #1f2937;
+    }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    button {
+      padding: 10px 16px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border: 0;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #2563eb;
+      color: #fff;
+    }
+    button.secondary { background: #4b5563; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .canvas-wrap {
+      position: relative;
+      width: 640px;
+      max-width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #111827;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    canvas { width: 100%; height: 100%; display: block; }
+    .badge {
+      margin-top: 14px;
+      padding: 12px 16px;
+      border-radius: 8px;
+      background: #f3f4f6;
+      font-size: 1.2rem;
+      font-weight: 700;
+    }
+    .note { font-size: 0.9rem; color: #6b7280; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Nhận diện ký hiệu số (1–10) qua Webcam</h1>
+  <p class="note">Chạy trực tiếp trên trình duyệt qua TensorFlow.js (GitHub Pages) — không gửi video lên máy chủ.</p>
+
+  <div class="controls">
+    <button id="startBtn">Bật Webcam & Tải Model</button>
+    <button id="stopBtn" class="secondary" disabled>Tắt Webcam</button>
+  </div>
+
+  <div class="canvas-wrap">
+    <video id="video" playsinline muted style="display:none;"></video>
+    <canvas id="overlay" width="640" height="480"></canvas>
+  </div>
+
+  <div id="status" class="badge">Trạng thái: Chưa khởi động</div>
+
+  <script>
+    const LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+    const THRESHOLD = 0.85;
+    const SMOOTH_N = 5;
+
+    const videoEl = document.getElementById("video");
+    const canvasEl = document.getElementById("overlay");
+    const ctx = canvasEl.getContext("2d");
+    const statusEl = document.getElementById("status");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+
+    let model = null;
+    let stream = null;
+    let rafId = null;
+    let isRunning = false;
+    const probQueue = [];
+
+    function pushAndAverageProbs(probsArr) {
+      probQueue.push(probsArr);
+      if (probQueue.length > SMOOTH_N) probQueue.shift();
+      const avg = new Array(probsArr.length).fill(0);
+      for (const row of probQueue) {
+        for (let i = 0; i < probsArr.length; i++) avg[i] += row[i];
+      }
+      return avg.map((v) => v / probQueue.length);
+    }
+
+    async function startCamera() {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      videoEl.srcObject = stream;
+      await new Promise((resolve) => { videoEl.onloadedmetadata = () => resolve(); });
+      await videoEl.play();
+    }
+
+    function stopCamera() {
+      isRunning = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+      }
+      probQueue.length = 0;
+      ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      statusEl.textContent = "Trạng thái: Đã tắt webcam";
+    }
+
+    async function loop() {
+      if (!isRunning || !model) return;
+      const w = canvasEl.width;
+      const h = canvasEl.height;
+
+      ctx.save();
+      ctx.scale(-1, 1);
+      ctx.drawImage(videoEl, -w, 0, w, h);
+      ctx.restore();
+
+      const x1 = Math.floor(0.5 * w);
+      const y1 = Math.floor(0.1 * h);
+      const roiW = Math.floor(0.45 * w);
+      const roiH = Math.floor(0.75 * h);
+
+      ctx.strokeStyle = "#10b981";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x1, y1, roiW, roiH);
+
+      const avgProbs = tf.tidy(() => {
+        const frame = tf.browser.fromPixels(canvasEl);
+        const cropped = frame.slice([y1, x1, 0], [roiH, roiW, 3]);
+        const resized = tf.image.resizeBilinear(cropped, [224, 224]);
+        const normalized = resized.toFloat().div(255.0).expandDims(0);
+        const out = model.predict(normalized);
+        return pushAndAverageProbs(Array.from(out.dataSync()));
+      });
+
+      let bestIdx = 0;
+      for (let i = 1; i < avgProbs.length; i++) {
+        if (avgProbs[i] > avgProbs[bestIdx]) bestIdx = i;
+      }
+      const bestConf = avgProbs[bestIdx];
+      const bestLabel = LABELS[bestIdx] ?? String(bestIdx);
+
+      statusEl.textContent =
+        bestConf >= THRESHOLD
+          ? `Số nhận diện: ${bestLabel} (${(bestConf * 100).toFixed(1)}%)`
+          : "Đưa bàn tay vào khung xanh bên phải để nhận diện...";
+
+      rafId = requestAnimationFrame(loop);
+    }
+
+    startBtn.addEventListener("click", async () => {
+      startBtn.disabled = true;
+      statusEl.textContent = "Đang tải mô hình và bật webcam...";
+      try {
+        if (!model) {
+          model = await tf.loadLayersModel("./model/model.json");
+        }
+        await startCamera();
+        isRunning = true;
+        stopBtn.disabled = false;
+        statusEl.textContent = "Đang nhận diện...";
+        loop();
+      } catch (err) {
+        statusEl.textContent = `Lỗi: ${err.message}`;
+        startBtn.disabled = false;
+      }
+    });
+
+    stopBtn.addEventListener("click", stopCamera);
+  </script>
+</body>
+</html>
