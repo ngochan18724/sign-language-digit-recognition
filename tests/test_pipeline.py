@@ -1,4 +1,5 @@
 from pathlib import Path
+
 import numpy as np
 
 from src.config import DEFAULT_GESTURE_NAMES, IMG_SIZE
