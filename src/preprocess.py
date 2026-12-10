@@ -18,9 +18,7 @@ def preprocess_frame_for_model(
     if use_otsu:
         gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
-        _, thresh = cv2.threshold(
-            blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU
-        )
+        _, thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         rgb = cv2.cvtColor(thresh, cv2.COLOR_GRAY2RGB)
     else:
         rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
