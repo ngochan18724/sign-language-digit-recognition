@@ -1,5 +1,6 @@
 import cv2
 import numpy as np
+
 from src.config import IMG_SIZE
 
 
