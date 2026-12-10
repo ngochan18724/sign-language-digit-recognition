@@ -7,7 +7,7 @@
 
 Sau khi bật GitHub Pages cho nhánh `main` và đặt file mô hình TensorFlow.js (`model.json` + các file `.bin`) vào thư mục `web/model/`, truy cập:
 
-- `https://<ten-github>.github.io/<ten-repo>/web/`
+- `https://ngochan18724.github.io/sign-language-digit-recognitio/web/`
 
 > Lưu ý: Trình duyệt yêu cầu kết nối **HTTPS** và quyền **Camera** để mở webcam. Dữ liệu hình ảnh được xử lý cục bộ trên trình duyệt của người dùng.
 
