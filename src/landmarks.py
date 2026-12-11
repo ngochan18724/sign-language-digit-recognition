@@ -17,7 +17,11 @@ def normalize_landmarks(landmarks: np.ndarray | list[list[float]]) -> np.ndarray
     4. Flatten into a 1D feature vector (length 42 or 63).
     """
     pts = np.asarray(landmarks, dtype=np.float32)
-    if pts.ndim != 2 or pts.shape[0] != NUM_HAND_LANDMARKS or pts.shape[1] not in (2, 3):
+    if (
+        pts.ndim != 2
+        or pts.shape[0] != NUM_HAND_LANDMARKS
+        or pts.shape[1] not in (2, 3)
+    ):
         raise ValueError(
             f"Expected landmarks of shape ({NUM_HAND_LANDMARKS}, 2) or "
             f"({NUM_HAND_LANDMARKS}, 3), got {pts.shape}."
