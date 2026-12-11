@@ -81,11 +81,12 @@ jobs:
           pip install --no-deps tensorflowjs || pip install tensorflowjs
           rm -rf web/model_digits
           tensorflowjs_converter --input_format=keras "${{ inputs.model_path }}" web/model_digits
-          LABEL_SRC="${{ inputs.model_path }}.labels.json"
-          LABEL_SRC="${LABEL_SRC%.keras.labels.json}.labels.json"
-          if [ -f "${{ inputs.model_path%.* }}.labels.json" ]; then
-            cp "${{ inputs.model_path%.* }}.labels.json" web/model_digits/labels.json
+          MODEL_FILE="${{ inputs.model_path }}"
+          LABEL_SRC="${MODEL_FILE%.*}.labels.json"
+          if [ -f "$LABEL_SRC" ]; then
+            cp "$LABEL_SRC" web/model_digits/labels.json
           fi
+
 
       - name: Upload trained artifacts
         uses: actions/upload-artifact@v4
@@ -93,8 +94,14 @@ jobs:
           name: landmark-model-${{ github.run_id }}
           path: |
             ${{ inputs.model_path }}
-            **/*.labels.json
-            web/model_digits/**
+            - name: Copy label map if present
+              run: |
+                MODEL_FILE="${{ inputs.model_path }}"
+                LABEL_FILE="${MODEL_FILE%.*}.labels.json"
+                mkdir -p web/model_digits
+                if [ -f "$LABEL_FILE" ]; then
+                cp "$LABEL_FILE" web/model_digits/labels.json
+                fi
 
       - name: Commit web/model_digits to repository
         if: inputs.commit_web_model == 'true'
