@@ -1,1 +1,225 @@
-
+{
+  "format": "layers-model",
+  "generatedBy": "custom-keras-mlp-exporter",
+  "convertedBy": "TensorFlow.js Layers Exporter",
+  "modelTopology": {
+    "keras_version": "3.x",
+    "backend": "tensorflow",
+    "model_config": {
+      "class_name": "Sequential",
+      "config": {
+        "name": "sequential_mlp",
+        "layers": [
+          {
+            "className": "InputLayer",
+            "config": {
+              "batchInputShape": [
+                null,
+                63
+              ],
+              "dtype": "float32",
+              "sparse": false,
+              "name": "landmark_features"
+            }
+          },
+          {
+            "className": "Dense",
+            "config": {
+              "units": 128,
+              "activation": "relu",
+              "useBias": true,
+              "kernelInitializer": {
+                "className": "GlorotUniform"
+              },
+              "biasInitializer": {
+                "className": "Zeros"
+              },
+              "name": "dense_0",
+              "batchInputShape": [
+                null,
+                63
+              ],
+              "dtype": "float32"
+            }
+          },
+          {
+            "className": "BatchNormalization",
+            "config": {
+              "axis": -1,
+              "momentum": 0.99,
+              "epsilon": 0.001,
+              "center": true,
+              "scale": true,
+              "name": "bn_0"
+            }
+          },
+          {
+            "className": "Dropout",
+            "config": {
+              "rate": 0.25,
+              "name": "dropout_0"
+            }
+          },
+          {
+            "className": "Dense",
+            "config": {
+              "units": 64,
+              "activation": "relu",
+              "useBias": true,
+              "kernelInitializer": {
+                "className": "GlorotUniform"
+              },
+              "biasInitializer": {
+                "className": "Zeros"
+              },
+              "name": "dense_1"
+            }
+          },
+          {
+            "className": "BatchNormalization",
+            "config": {
+              "axis": -1,
+              "momentum": 0.99,
+              "epsilon": 0.001,
+              "center": true,
+              "scale": true,
+              "name": "bn_1"
+            }
+          },
+          {
+            "className": "Dropout",
+            "config": {
+              "rate": 0.25,
+              "name": "dropout_1"
+            }
+          },
+          {
+            "className": "Dense",
+            "config": {
+              "units": 10,
+              "activation": "softmax",
+              "useBias": true,
+              "kernelInitializer": {
+                "className": "GlorotUniform"
+              },
+              "biasInitializer": {
+                "className": "Zeros"
+              },
+              "name": "gesture_probs"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "weightsManifest": [
+    {
+      "paths": [
+        "group1-shard1of1.bin"
+      ],
+      "weights": [
+        {
+          "name": "dense_0/kernel",
+          "shape": [
+            63,
+            128
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "dense_0/bias",
+          "shape": [
+            128
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bn_0/gamma",
+          "shape": [
+            128
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bn_0/beta",
+          "shape": [
+            128
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bn_0/moving_mean",
+          "shape": [
+            128
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bn_0/moving_variance",
+          "shape": [
+            128
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "dense_1/kernel",
+          "shape": [
+            128,
+            64
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "dense_1/bias",
+          "shape": [
+            64
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bn_1/gamma",
+          "shape": [
+            64
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bn_1/beta",
+          "shape": [
+            64
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bn_1/moving_mean",
+          "shape": [
+            64
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "bn_1/moving_variance",
+          "shape": [
+            64
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "gesture_probs/kernel",
+          "shape": [
+            64,
+            10
+          ],
+          "dtype": "float32"
+        },
+        {
+          "name": "gesture_probs/bias",
+          "shape": [
+            10
+          ],
+          "dtype": "float32"
+        }
+      ]
+    }
+  ]
+}
