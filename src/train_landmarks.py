@@ -58,7 +58,9 @@ def load_landmark_dataset(
 
     feature_lengths = {arr.shape[0] for arr in x_list}
     if len(feature_lengths) != 1:
-        raise ValueError(f"Inconsistent feature lengths across samples: {sorted(feature_lengths)}.")
+        raise ValueError(
+            f"Inconsistent feature lengths across samples: {sorted(feature_lengths)}."
+        )
 
     if label_to_id is None:
         unique_labels = sorted(set(raw_labels))
@@ -129,7 +131,11 @@ def train_initial_model(
     with label_map_path.open("w", encoding="utf-8") as f:
         json.dump(label_map, f, ensure_ascii=False, indent=2)
 
-    return model, label_map, {k: [float(v) for v in vals] for k, vals in history.history.items()}
+    return (
+        model,
+        label_map,
+        {k: [float(v) for v in vals] for k, vals in history.history.items()},
+    )
 
 
 def continue_training_model(
@@ -169,7 +175,9 @@ def continue_training_model(
         verbose=0,
     )
 
-    target_path = Path(output_model_path) if output_model_path is not None else ckpt_path
+    target_path = (
+        Path(output_model_path) if output_model_path is not None else ckpt_path
+    )
     target_path.parent.mkdir(parents=True, exist_ok=True)
     model.save(target_path)
 
@@ -182,20 +190,30 @@ def continue_training_model(
 
 
 def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Train or fine-tune landmark sign model.")
+    parser = argparse.ArgumentParser(
+        description="Train or fine-tune landmark sign model."
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    train_p = subparsers.add_parser("train", help="Train initial model from JSON dataset.")
+    train_p = subparsers.add_parser(
+        "train", help="Train initial model from JSON dataset."
+    )
     train_p.add_argument("--data", required=True, help="Path to landmarks JSON file.")
     train_p.add_argument("--out", required=True, help="Path to save .keras model.")
     train_p.add_argument("--epochs", type=int, default=30)
     train_p.add_argument("--batch-size", type=int, default=32)
     train_p.add_argument("--lr", type=float, default=1e-3)
 
-    cont_p = subparsers.add_parser("continue", help="Load existing model and train further.")
+    cont_p = subparsers.add_parser(
+        "continue", help="Load existing model and train further."
+    )
     cont_p.add_argument("--model", required=True, help="Path to existing .keras model.")
-    cont_p.add_argument("--data", required=True, help="Path to new/additional landmarks JSON.")
-    cont_p.add_argument("--out", default=None, help="Optional path to save updated .keras model.")
+    cont_p.add_argument(
+        "--data", required=True, help="Path to new/additional landmarks JSON."
+    )
+    cont_p.add_argument(
+        "--out", default=None, help="Optional path to save updated .keras model."
+    )
     cont_p.add_argument("--epochs", type=int, default=15)
     cont_p.add_argument("--batch-size", type=int, default=32)
     cont_p.add_argument("--lr", type=float, default=1e-4)
@@ -214,7 +232,9 @@ def main() -> None:
             learning_rate=args.lr,
         )
         final_acc = hist["accuracy"][-1] if hist.get("accuracy") else 0.0
-        print(f"Saved initial model to {args.out} | labels={label_map} | acc={final_acc:.4f}")
+        print(
+            f"Saved initial model to {args.out} | labels={label_map} | acc={final_acc:.4f}"
+        )
     elif args.command == "continue":
         _, hist = continue_training_model(
             model_path=args.model,

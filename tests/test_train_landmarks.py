@@ -19,9 +19,9 @@ def _write_sample_json(path: Path, samples_per_class: int = 6, seed: int = 7) ->
     for digit in ("0", "1", "2"):
         offset = float(digit) * 2.0
         for _ in range(samples_per_class):
-            raw = rng.normal(loc=offset, scale=0.25, size=(NUM_HAND_LANDMARKS, 3)).astype(
-                np.float32
-            )
+            raw = rng.normal(
+                loc=offset, scale=0.25, size=(NUM_HAND_LANDMARKS, 3)
+            ).astype(np.float32)
             vec = normalize_landmarks(raw).tolist()
             items.append({"label": digit, "features": vec})
 
