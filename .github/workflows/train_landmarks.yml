@@ -12,12 +12,12 @@ on:
           - train
           - continue
       data_path:
-        description: "Đường dẫn file JSON dữ liệu trong repo (vd: data/landmarks_digits.json)"
+        description: "Đường dẫn file JSON dữ liệu trong repo"
         required: true
         default: "data/landmarks_digits.json"
         type: string
       model_path:
-        description: "Đường dẫn file model .keras (vd: artifacts/digits_mlp.keras)"
+        description: "Đường dẫn file model .keras"
         required: true
         default: "artifacts/digits_mlp.keras"
         type: string
@@ -31,6 +31,17 @@ on:
         required: true
         default: "0.001"
         type: string
+      commit_web_model:
+        description: "Tự động đẩy web/model_digits lên repo để GitHub Pages dùng?"
+        required: true
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+permissions:
+  contents: write
 
 jobs:
   train:
@@ -44,10 +55,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
+      - name: Install training dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install numpy scikit-learn tensorflow
+          pip install numpy tensorflow
 
       - name: Run training or continued training
         run: |
@@ -65,10 +76,33 @@ jobs:
               --lr "${{ inputs.learning_rate }}"
           fi
 
-      - name: Upload trained model and label map
+      - name: Convert Keras model to TensorFlow.js
+        run: |
+          pip install --no-deps tensorflowjs || pip install tensorflowjs
+          rm -rf web/model_digits
+          tensorflowjs_converter --input_format=keras "${{ inputs.model_path }}" web/model_digits
+          LABEL_SRC="${{ inputs.model_path }}.labels.json"
+          LABEL_SRC="${LABEL_SRC%.keras.labels.json}.labels.json"
+          if [ -f "${{ inputs.model_path%.* }}.labels.json" ]; then
+            cp "${{ inputs.model_path%.* }}.labels.json" web/model_digits/labels.json
+          fi
+
+      - name: Upload trained artifacts
         uses: actions/upload-artifact@v4
         with:
           name: landmark-model-${{ github.run_id }}
           path: |
             ${{ inputs.model_path }}
             **/*.labels.json
+            web/model_digits/**
+
+      - name: Commit web/model_digits to repository
+        if: inputs.commit_web_model == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/model_digits
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update web TensorFlow.js digit model [skip ci]"
+            git push
+          fi
