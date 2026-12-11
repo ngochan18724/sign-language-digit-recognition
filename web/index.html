@@ -3,393 +3,259 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hand Landmark Sign Recognition — Digit Dataset Recorder</title>
+  <title>Hand Landmark Sign Recognition</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
   <style>
     :root {
       --bg: #0f172a;
-      --card: #1e293b;
+      --panel: #1e293b;
+      --card: #0b1220;
       --text: #f8fafc;
       --muted: #94a3b8;
-      --btn: #3b82f6;
-      --btn-green: #16a34a;
-      --btn-red: #dc2626;
-      --btn-secondary: #475569;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --border: #334155;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 24px 16px;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
+      padding: 20px;
     }
-    .container { max-width: 820px; margin: 0 auto; }
-    h1 { margin: 0 0 8px; font-size: 1.55rem; }
-    .subtitle { margin: 0 0 18px; color: var(--muted); font-size: 0.95rem; }
-    .controls, .recorder-bar {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      align-items: center;
-      margin-bottom: 14px;
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 20px;
     }
-    .recorder-bar {
-      padding: 12px 14px;
-      border-radius: 10px;
-      background: var(--card);
-      border: 1px solid #334155;
+    @media (max-width: 900px) {
+      .container { grid-template-columns: 1fr; }
     }
-    label { font-size: 0.92rem; color: var(--muted); font-weight: 600; }
-    select {
-      padding: 8px 12px;
-      border-radius: 8px;
-      border: 1px solid #475569;
-      background: #0f172a;
-      color: var(--text);
-      font-size: 0.95rem;
-      font-weight: 600;
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
     }
-    button {
-      padding: 9px 14px;
-      font-size: 0.92rem;
-      font-weight: 600;
-      border: 0;
-      border-radius: 8px;
-      cursor: pointer;
-      color: #fff;
-      background: var(--btn);
-    }
-    button.green { background: var(--btn-green); }
-    button.red { background: var(--btn-red); }
-    button.secondary { background: var(--btn-secondary); }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
     .stage {
+      position: relative;
       width: 100%;
-      max-width: 640px;
       aspect-ratio: 4 / 3;
       background: #020617;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      overflow: hidden;
-    }
-    canvas { width: 100%; height: 100%; display: block; }
-    .status-box {
-      margin-top: 14px;
-      padding: 14px 16px;
       border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    video, canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+    .prediction-box {
+      margin-top: 14px;
       background: var(--card);
-      border: 1px solid #334155;
-      font-size: 0.98rem;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .pred-digit {
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1;
+      color: var(--accent);
+      min-width: 64px;
+      text-align: center;
+    }
+    .pred-meta {
+      flex: 1;
+    }
+    .pred-label {
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .pred-conf {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    button, select {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #082f49;
+      font-weight: 700;
+      border-color: transparent;
+    }
+    button.recording {
+      background: var(--err);
+      color: #fff;
+      font-weight: 700;
+      border-color: transparent;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--muted);
       line-height: 1.5;
     }
+    .badge-ok { color: var(--ok); font-weight: 600; }
+    .badge-warn { color: var(--warn); font-weight: 600; }
+    .badge-err { color: var(--err); font-weight: 600; }
     .counts {
-      margin-top: 8px;
-      font-size: 0.88rem;
-      color: #cbd5e1;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .count-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      text-align: center;
+      font-size: 13px;
+    }
+    .count-item strong {
+      display: block;
+      font-size: 16px;
+      margin-top: 2px;
+    }
+    .probs-list {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px 14px;
+      font-size: 13px;
+    }
+    .prob-row {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px dashed #1e293b;
+      padding: 3px 0;
     }
   </style>
 </head>
 <body>
   <div class="container">
-    <h1>Thu Thập Mẫu Khung Xương 21 Điểm — Nhận Diện Số</h1>
-    <p class="subtitle">Ghi vector 63 chiều đã chuẩn hóa quanh cổ tay trực tiếp từ webcam để huấn luyện mô hình.</p>
+    <div class="card">
+      <div class="stage">
+        <video id="video" playsinline></video>
+        <canvas id="canvas"></canvas>
+      </div>
 
-    <div class="controls">
-      <button id="startBtn">1. Bật Webcam</button>
-      <button id="stopBtn" class="secondary" disabled>Tắt Webcam</button>
+      <div class="prediction-box">
+        <div id="predDigit" class="pred-digit">--</div>
+        <div class="pred-meta">
+          <div id="predText" class="pred-label">Đang chờ model &amp; bàn tay...</div>
+          <div id="predConf" class="pred-conf">Độ tin cậy: --</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="btnStart" class="primary">Bật Webcam</button>
+        <button id="btnReloadModel">Tải lại Model</button>
+      </div>
+
+      <div id="statusBox" class="status">
+        Model TF.js: <span id="modelStatus" class="badge-warn">Chưa tải</span>
+      </div>
     </div>
 
-    <div class="recorder-bar">
-      <label for="labelSelect">Nhãn số:</label>
-      <select id="labelSelect">
-        <option value="0">0</option>
-        <option value="1" selected>1</option>
-        <option value="2">2</option>
-        <option value="3">3</option>
-        <option value="4">4</option>
-        <option value="5">5</option>
-        <option value="6">6</option>
-        <option value="7">7</option>
-        <option value="8">8</option>
-        <option value="9">9</option>
-      </select>
-      <button id="recordBtn" class="green" disabled>2. Bắt đầu ghi mẫu</button>
-      <button id="downloadBtn" disabled>3. Tải JSON (0 mẫu)</button>
-      <button id="clearBtn" class="red" disabled>Xóa dữ liệu đã ghi</button>
-    </div>
+    <div class="card">
+      <h3 style="margin-top: 0;">Thu thập mẫu &amp; Xuất dữ liệu</h3>
 
-    <div class="stage">
-      <video id="video" playsinline muted style="display: none;"></video>
-      <canvas id="canvas" width="640" height="480"></canvas>
-    </div>
+      <div class="controls" style="margin-top: 0;">
+        <label for="labelSelect" style="align-self: center; font-size: 14px;">Nhãn số:</label>
+        <select id="labelSelect">
+          <option value="0">0</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+          <option value="6">6</option>
+          <option value="7">7</option>
+          <option value="8">8</option>
+          <option value="9">9</option>
+        </select>
+        <button id="btnRecord" class="primary">Bắt đầu ghi mẫu</button>
+        <button id="btnDownload">Tải JSON (<span id="totalSamples">0</span>)</button>
+        <button id="btnClear">Xóa mẫu</button>
+      </div>
 
-    <div class="status-box">
-      <div id="status">Trạng thái: Sẵn sàng</div>
-      <div id="counts" class="counts">Thống kê mẫu theo nhãn: chưa có dữ liệu</div>
+      <div id="countsGrid" class="counts"></div>
+
+      <h4 style="margin: 18px 0 6px;">Xác suất từng lớp</h4>
+      <div id="probsList" class="probs-list"></div>
     </div>
   </div>
 
   <script type="module">
-    import {
-      FilesetResolver,
-      HandLandmarker,
-    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
-
-    const HAND_CONNECTIONS = [
-      [0, 1], [1, 2], [2, 3], [3, 4],
-      [0, 5], [5, 6], [6, 7], [7, 8],
-      [5, 9], [9, 10], [10, 11], [11, 12],
-      [9, 13], [13, 14], [14, 15], [15, 16],
-      [13, 17], [17, 18], [18, 19], [19, 20],
-      [0, 17],
-    ];
+    const MODEL_URL = "./model/model.json";
+    const LABELS_URL = "./model/labels.json";
+    const CONFIDENCE_THRESHOLD = 0.65;
+    const SMOOTH_WINDOW = 6;
 
     const videoEl = document.getElementById("video");
     const canvasEl = document.getElementById("canvas");
     const ctx = canvasEl.getContext("2d");
-    const statusEl = document.getElementById("status");
-    const countsEl = document.getElementById("counts");
-    const startBtn = document.getElementById("startBtn");
-    const stopBtn = document.getElementById("stopBtn");
+
+    const predDigitEl = document.getElementById("predDigit");
+    const predTextEl = document.getElementById("predText");
+    const predConfEl = document.getElementById("predConf");
+    const modelStatusEl = document.getElementById("modelStatus");
+
+    const btnStart = document.getElementById("btnStart");
+    const btnReloadModel = document.getElementById("btnReloadModel");
     const labelSelect = document.getElementById("labelSelect");
-    const recordBtn = document.getElementById("recordBtn");
-    const downloadBtn = document.getElementById("downloadBtn");
-    const clearBtn = document.getElementById("clearBtn");
+    const btnRecord = document.getElementById("btnRecord");
+    const btnDownload = document.getElementById("btnDownload");
+    const btnClear = document.getElementById("btnClear");
+    const totalSamplesEl = document.getElementById("totalSamples");
+    const countsGridEl = document.getElementById("countsGrid");
+    const probsListEl = document.getElementById("probsList");
 
-    let handLandmarker = null;
-    let stream = null;
-    let animId = null;
-    let running = false;
+    let classifierModel = null;
+    let idToLabel = {};
     let isRecording = false;
-    let lastVideoTime = -1;
+    let recordedSamples = [];
+    const recentPredictions = [];
+    let cameraInstance = null;
 
-    // Lưu danh sách { label: string, features: number[] }
-    const samples = [];
+    const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
-    function normalizeLandmarks21(landmarks) {
-      if (!Array.isArray(landmarks) || landmarks.length !== 21) {
-        return null;
-      }
-      const wrist = landmarks[0];
-      const centered = landmarks.map((pt) => [
-        pt.x - wrist.x,
-        pt.y - wrist.y,
-        (pt.z ?? 0) - (wrist.z ?? 0),
-      ]);
-
-      let maxVal = 0;
-      for (const [x, y, z] of centered) {
-        maxVal = Math.max(maxVal, Math.abs(x), Math.abs(y), Math.abs(z));
-      }
-
-      const vec = [];
-      for (const [x, y, z] of centered) {
-        if (maxVal > 0) {
-          vec.push(x / maxVal, y / maxVal, z / maxVal);
-        } else {
-          vec.push(0, 0, 0);
-        }
-      }
-      return vec;
-    }
-
-    function updateStatsUI() {
-      downloadBtn.textContent = `3. Tải JSON (${samples.length} mẫu)`;
-      downloadBtn.disabled = samples.length === 0;
-      clearBtn.disabled = samples.length === 0;
-
-      if (samples.length === 0) {
-        countsEl.textContent = "Thống kê mẫu theo nhãn: chưa có dữ liệu";
-        return;
-      }
-
-      const map = {};
-      for (const item of samples) {
-        map[item.label] = (map[item.label] || 0) + 1;
-      }
-      const summary = Object.keys(map)
-        .sort()
-        .map((k) => `[${k}]: ${map[k]}`)
-        .join(" | ");
-      countsEl.textContent = `Thống kê mẫu theo nhãn: ${summary}`;
-    }
-
-    function drawSkeleton(landmarks, width, height) {
-      ctx.strokeStyle = isRecording ? "#f59e0b" : "#38bdf8";
-      ctx.lineWidth = 2.5;
-      for (const [i, j] of HAND_CONNECTIONS) {
-        const p1 = landmarks[i];
-        const p2 = landmarks[j];
-        ctx.beginPath();
-        ctx.moveTo(p1.x * width, p1.y * height);
-        ctx.lineTo(p2.x * width, p2.y * height);
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = isRecording ? "#ef4444" : "#22c55e";
-      for (const pt of landmarks) {
-        ctx.beginPath();
-        ctx.arc(pt.x * width, pt.y * height, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    async function initHandLandmarker() {
-      if (handLandmarker) return;
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-      );
-      handLandmarker = await HandLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath:
-            "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-          delegate: "GPU",
-        },
-        runningMode: "VIDEO",
-        numHands: 1,
-      });
-    }
-
-    async function openCamera() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error("Trình duyệt không hỗ trợ getUserMedia hoặc trang chưa dùng HTTPS.");
-      }
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false,
-      });
-      videoEl.srcObject = stream;
-      await new Promise((resolve) => {
-        videoEl.onloadedmetadata = () => resolve();
-      });
-      await videoEl.play();
-    }
-
-    function stopRecordingIfNeeded() {
-      if (!isRecording) return;
-      isRecording = false;
-      recordBtn.textContent = "2. Bắt đầu ghi mẫu";
-      recordBtn.className = "green";
-    }
-
-    function closeCamera() {
-      stopRecordingIfNeeded();
-      running = false;
-      if (animId) {
-        cancelAnimationFrame(animId);
-        animId = null;
-      }
-      if (stream) {
-        stream.getTracks().forEach((track) => track.stop());
-        stream = null;
-      }
-      ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
-      startBtn.disabled = false;
-      stopBtn.disabled = true;
-      recordBtn.disabled = true;
-      statusEl.textContent = "Trạng thái: Đã tắt webcam";
-    }
-
-    const tempCanvas = document.createElement("canvas");
-    tempCanvas.width = 640;
-    tempCanvas.height = 480;
-    const tempCtx = tempCanvas.getContext("2d");
-
-    function loop() {
-      if (!running) return;
-      const w = canvasEl.width;
-      const h = canvasEl.height;
-
-      ctx.save();
-      ctx.scale(-1, 1);
-      ctx.drawImage(videoEl, -w, 0, w, h);
-      ctx.restore();
-
-      if (handLandmarker && videoEl.currentTime !== lastVideoTime) {
-        lastVideoTime = videoEl.currentTime;
-        tempCtx.save();
-        tempCtx.scale(-1, 1);
-        tempCtx.drawImage(videoEl, -w, 0, w, h);
-        tempCtx.restore();
-
-        const results = handLandmarker.detectForVideo(tempCanvas, performance.now());
-        if (results.landmarks && results.landmarks.length > 0) {
-          const handPts = results.landmarks[0];
-          drawSkeleton(handPts, w, h);
-          const normVec = normalizeLandmarks21(handPts);
-
-          if (isRecording && normVec) {
-            const currentLabel = labelSelect.value;
-            samples.push({ label: currentLabel, features: normVec });
-            updateStatsUI();
-            statusEl.textContent = `Đang GHI MẪU cho số [${currentLabel}]... (${samples.length} mẫu)`;
-          } else {
-            statusEl.textContent = `Đã bắt 21 điểm khớp — Sẵn sàng ghi cho số [${labelSelect.value}]`;
-          }
-        } else {
-          statusEl.textContent = isRecording
-            ? "Đang ghi nhưng chưa thấy bàn tay trong khung hình..."
-            : "Đang theo dõi: Đưa 1 bàn tay vào khung hình...";
-        }
-      }
-
-      animId = requestAnimationFrame(loop);
-    }
-
-    startBtn.addEventListener("click", async () => {
-      startBtn.disabled = true;
-      statusEl.textContent = "Đang tải HandLandmarker và bật webcam...";
-      try {
-        await initHandLandmarker();
-        await openCamera();
-        running = true;
-        stopBtn.disabled = false;
-        recordBtn.disabled = false;
-        statusEl.textContent = "Đang nhận diện khung xương bàn tay...";
-        loop();
-      } catch (err) {
-        statusEl.textContent = `Lỗi: ${err.message}`;
-        startBtn.disabled = false;
-      }
-    });
-
-    stopBtn.addEventListener("click", closeCamera);
-
-    recordBtn.addEventListener("click", () => {
-      isRecording = !isRecording;
-      if (isRecording) {
-        recordBtn.textContent = "Dừng ghi mẫu";
-        recordBtn.className = "red";
-      } else {
-        recordBtn.textContent = "2. Bắt đầu ghi mẫu";
-        recordBtn.className = "green";
-        statusEl.textContent = `Đã dừng ghi. Tổng cộng ${samples.length} mẫu.`;
-      }
-    });
-
-    downloadBtn.addEventListener("click", () => {
-      const payload = {
-        version: 1,
-        feature_dim: 63,
-        total_samples: samples.length,
-        samples,
-      };
-      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `landmarks_digits_${Date.now()}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-
-    clearBtn.addEventListener("click", () => {
-      stopRecordingIfNeeded();
-      samples.length = 0;
-      updateStatsUI();
-      statusEl.textContent = "Đã xóa toàn bộ mẫu trong phiên hiện tại.";
-    });
-  </script>
-</body>
-</html>
+    function renderCounts() {
+      const counts = Object.fromEntries(DIGITS.map((d) => [d, 0]));
+      for
