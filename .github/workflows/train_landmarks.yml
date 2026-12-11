@@ -32,7 +32,7 @@ on:
         default: "0.001"
         type: string
       commit_web_model:
-        description: "Tự động đẩy web/model_digits lên repo để GitHub Pages dùng?"
+        description: "Tự động đẩy model web lên repo để GitHub Pages dùng?"
         required: true
         default: "true"
         type: choice
@@ -76,40 +76,57 @@ jobs:
               --lr "${{ inputs.learning_rate }}"
           fi
 
-      - name: Convert Keras model to TensorFlow.js
+      - name: Upload trained model artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: trained-keras-model
+          path: |
+            ${{ inputs.model_path }}
+            **/*.labels.json
+
+  convert:
+    needs: train
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download trained model artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: trained-keras-model
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install tensorflowjs and convert model
         run: |
-          pip install --no-deps tf_keras packaging
-          rm -rf web/model_digits
-          tensorflowjs_converter --input_format=keras "${{ inputs.model_path }}" web/model_digits
+          python -m pip install --upgrade pip
+          pip install tensorflowjs
+          rm -rf web/model
+          mkdir -p web/model
+          tensorflowjs_converter --input_format=keras "${{ inputs.model_path }}" web/model
           MODEL_FILE="${{ inputs.model_path }}"
           LABEL_SRC="${MODEL_FILE%.*}.labels.json"
           if [ -f "$LABEL_SRC" ]; then
-            cp "$LABEL_SRC" web/model_digits/labels.json
+            cp "$LABEL_SRC" web/model/labels.json
           fi
 
-
-      - name: Upload trained artifacts
+      - name: Upload TF.js web model artifact
         uses: actions/upload-artifact@v4
         with:
-          name: landmark-model-${{ github.run_id }}
-          path: |
-            ${{ inputs.model_path }}
-            - name: Copy label map if present
-              run: |
-                MODEL_FILE="${{ inputs.model_path }}"
-                LABEL_FILE="${MODEL_FILE%.*}.labels.json"
-                mkdir -p web/model_digits
-                if [ -f "$LABEL_FILE" ]; then
-                cp "$LABEL_FILE" web/model_digits/labels.json
-                fi
+          name: tfjs-web-model-${{ github.run_id }}
+          path: web/model/**
 
-      - name: Commit web/model_digits to repository
+      - name: Commit web/model to repository
         if: inputs.commit_web_model == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add web/model_digits
+          git add web/model
           if ! git diff --staged --quiet; then
-            git commit -m "chore: update web TensorFlow.js digit model [skip ci]"
+            git commit -m "chore: update web TensorFlow.js model [skip ci]"
             git push
           fi
