@@ -78,7 +78,7 @@ jobs:
 
       - name: Convert Keras model to TensorFlow.js
         run: |
-          pip install --no-deps tensorflowjs || pip install tensorflowjs
+          pip install --no-deps tf_keras packaging
           rm -rf web/model_digits
           tensorflowjs_converter --input_format=keras "${{ inputs.model_path }}" web/model_digits
           MODEL_FILE="${{ inputs.model_path }}"
