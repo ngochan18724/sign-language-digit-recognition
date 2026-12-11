@@ -7,7 +7,9 @@ from src.landmarks import NUM_HAND_LANDMARKS, normalize_landmarks
 
 
 def test_normalize_landmarks_shape_and_range() -> None:
-    raw = np.arange(NUM_HAND_LANDMARKS * 3, dtype=np.float32).reshape(NUM_HAND_LANDMARKS, 3)
+    raw = np.arange(NUM_HAND_LANDMARKS * 3, dtype=np.float32).reshape(
+        NUM_HAND_LANDMARKS, 3
+    )
     vec = normalize_landmarks(raw)
 
     assert vec.shape == (NUM_HAND_LANDMARKS * 3,)
