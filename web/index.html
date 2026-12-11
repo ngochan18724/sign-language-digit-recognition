@@ -300,3 +300,265 @@
       }
 
       async function loadClassifierModel() {
+        modelStatusEl.className = "badge-warn";
+        modelStatusEl.textContent = "Đang tải...";
+        try {
+          idToLabel = {};
+          for (var i = 0; i < DIGITS.length; i++) idToLabel[i] = DIGITS[i];
+
+          try {
+            var labelRes = await fetch(LABELS_URL, { cache: "no-store" });
+            if (labelRes.ok) {
+              var parsed = await labelRes.json();
+              if (Array.isArray(parsed)) {
+                idToLabel = {};
+                for (var idx = 0; idx < parsed.length; idx++) idToLabel[idx] = String(parsed[idx]);
+              } else if (parsed && typeof parsed === "object") {
+                idToLabel = {};
+                Object.keys(parsed).forEach(function (k) {
+                  idToLabel[Number(parsed[k])] = String(k);
+                });
+              }
+            }
+          } catch (_) {}
+
+          if (!window.tf || typeof window.tf.loadLayersModel !== "function") {
+            throw new Error("TF.js chưa tải xong");
+          }
+
+          if (classifierModel) {
+            classifierModel.dispose();
+            classifierModel = null;
+          }
+          classifierModel = await window.tf.loadLayersModel(MODEL_URL);
+          modelStatusEl.className = "badge-ok";
+          modelStatusEl.textContent = "Sẵn sàng suy luận";
+          setDebug("");
+        } catch (err) {
+          classifierModel = null;
+          modelStatusEl.className = "badge-err";
+          modelStatusEl.textContent = "Chưa có model hợp lệ (vẫn dùng được ghi mẫu)";
+          setDebug("Chi tiết model: " + (err && err.message ? err.message : String(err)));
+        }
+      }
+
+      function predictDigit(normVec) {
+        if (!classifierModel || !Array.isArray(normVec) || normVec.length === 0) return null;
+
+        var probsArr = window.tf.tidy(function () {
+          var inputTensor = window.tf.tensor2d([normVec], [1, normVec.length], "float32");
+          var outTensor = classifierModel.predict(inputTensor);
+          return Array.from(outTensor.dataSync());
+        });
+
+        var scored = probsArr.map(function (prob, idx) {
+          return {
+            label: idToLabel[idx] !== undefined ? idToLabel[idx] : String(idx),
+            prob: Number.isFinite(prob) ? prob : 0,
+          };
+        });
+        scored.sort(function (a, b) { return b.prob - a.prob; });
+
+        var top = scored[0] || { label: "?", prob: 0 };
+        recentPredictions.push(top);
+        if (recentPredictions.length > SMOOTH_WINDOW) recentPredictions.shift();
+
+        var tally = {};
+        for (var i = 0; i < recentPredictions.length; i++) {
+          var item = recentPredictions[i];
+          if (item.prob >= CONFIDENCE_THRESHOLD) {
+            tally[item.label] = (tally[item.label] || 0) + 1;
+          }
+        }
+
+        var smoothedLabel = "?";
+        var bestVotes = 0;
+        Object.keys(tally).forEach(function (lbl) {
+          if (tally[lbl] > bestVotes) {
+            bestVotes = tally[lbl];
+            smoothedLabel = lbl;
+          }
+        });
+
+        var displayLabel = top.prob >= CONFIDENCE_THRESHOLD && smoothedLabel !== "?" ? smoothedLabel : "?";
+        return {
+          displayLabel: displayLabel,
+          topLabel: top.label,
+          confidence: top.prob,
+          allProbs: scored,
+        };
+      }
+
+      function resetPredictionUI(message) {
+        recentPredictions.length = 0;
+        predDigitEl.textContent = "--";
+        predTextEl.textContent = message || "Không thấy bàn tay";
+        predConfEl.textContent = "Độ tin cậy: --";
+        renderProbabilities([]);
+      }
+
+      function onHandResults(results) {
+        canvasEl.width = videoEl.videoWidth || 640;
+        canvasEl.height = videoEl.videoHeight || 480;
+        ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+
+        var multiLandmarks = results && results.multiHandLandmarks;
+        if (!multiLandmarks || multiLandmarks.length === 0) {
+          resetPredictionUI("Đưa bàn tay vào khung hình");
+          return;
+        }
+
+        var handPts = multiLandmarks[0];
+        if (window.drawConnectors && window.HAND_CONNECTIONS) {
+          window.drawConnectors(ctx, handPts, window.HAND_CONNECTIONS, {
+            color: "#38bdf8",
+            lineWidth: 3,
+          });
+        }
+        if (window.drawLandmarks) {
+          window.drawLandmarks(ctx, handPts, {
+            color: "#f8fafc",
+            lineWidth: 1,
+            radius: 3,
+          });
+        }
+
+        var normVec = normalizeLandmarks21(handPts);
+        if (!normVec) return;
+
+        if (isRecording) {
+          recordedSamples.push({
+            label: labelSelect.value,
+            landmarks: normVec,
+            timestamp: Date.now(),
+          });
+          renderCounts();
+        }
+
+        var pred = predictDigit(normVec);
+        if (!pred) {
+          predDigitEl.textContent = "--";
+          predTextEl.textContent = "Chưa nạp model TF.js";
+          predConfEl.textContent = "Độ tin cậy: --";
+          return;
+        }
+
+        predDigitEl.textContent = pred.displayLabel;
+        predTextEl.textContent =
+          pred.displayLabel === "?"
+            ? "Chưa rõ (gần nhất: " + pred.topLabel + ")"
+            : "Số dự đoán: " + pred.displayLabel;
+        predConfEl.textContent =
+          "Độ tin cậy: " + (pred.confidence * 100).toFixed(1) + "% (top 1: " + pred.topLabel + ")";
+        renderProbabilities(pred.allProbs);
+      }
+
+      async function loopFrames() {
+        if (!cameraStarted) return;
+        if (videoEl.readyState >= 2 && handsInstance && !isSendingFrame) {
+          isSendingFrame = true;
+          try {
+            await handsInstance.send({ image: videoEl });
+          } catch (err) {
+            setDebug("Lỗi xử lý khung hình: " + (err && err.message ? err.message : String(err)));
+          } finally {
+            isSendingFrame = false;
+          }
+        }
+        requestAnimationFrame(loopFrames);
+      }
+
+      async function initWebcam() {
+        if (cameraStarted) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error("Trình duyệt không hỗ trợ getUserMedia");
+        }
+
+        var stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 640, height: 480, facingMode: "user" },
+          audio: false,
+        });
+        videoEl.srcObject = stream;
+        await videoEl.play();
+
+        if (typeof window.Hands === "function") {
+          handsInstance = new window.Hands({
+            locateFile: function (file) {
+              return "https://cdn.jsdelivr.net/npm/@mediapipe/hands/" + file;
+            },
+          });
+          handsInstance.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6,
+          });
+          handsInstance.onResults(onHandResults);
+        } else {
+          setDebug("MediaPipe Hands chưa tải được, vẫn có thể bật camera");
+        }
+
+        cameraStarted = true;
+        btnStart.textContent = "Webcam đang bật";
+        btnStart.disabled = true;
+        requestAnimationFrame(loopFrames);
+      }
+
+      if (btnStart) {
+        btnStart.addEventListener("click", async function () {
+          try {
+            if (!classifierModel) await loadClassifierModel();
+            await initWebcam();
+          } catch (err) {
+            setDebug("Lỗi bật webcam: " + (err && err.message ? err.message : String(err)));
+            alert("Không thể bật webcam: " + (err && err.message ? err.message : String(err)));
+          }
+        });
+      }
+
+      if (btnReloadModel) {
+        btnReloadModel.addEventListener("click", function () {
+          loadClassifierModel();
+        });
+      }
+
+      if (btnRecord) {
+        btnRecord.addEventListener("click", function () {
+          isRecording = !isRecording;
+          btnRecord.textContent = isRecording ? "Dừng ghi mẫu" : "Bắt đầu ghi mẫu";
+          btnRecord.className = isRecording ? "recording" : "primary";
+        });
+      }
+
+      if (btnDownload) {
+        btnDownload.addEventListener("click", function () {
+          if (!recordedSamples.length) {
+            alert("Chưa có mẫu nào được ghi.");
+            return;
+          }
+          var blob = new Blob([JSON.stringify(recordedSamples, null, 2)], {
+            type: "application/json",
+          });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement("a");
+          a.href = url;
+          a.download = "landmarks_digits_" + Date.now() + ".json";
+          a.click();
+          URL.revokeObjectURL(url);
+        });
+      }
+
+      if (btnClear) {
+        btnClear.addEventListener("click", function () {
+          recordedSamples = [];
+          renderCounts();
+        });
+      }
+
+      renderCounts();
+      renderProbabilities([]);
+      loadClassifierModel();
+    })();
+  </script>
+</body>
+</html>
