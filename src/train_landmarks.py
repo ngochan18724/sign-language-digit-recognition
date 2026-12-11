@@ -88,34 +88,46 @@ def train_initial_model(
     random_state: int = 42,
 ) -> tuple[keras.Model, dict[str, int], dict[str, list[float]]]:
     """Train a landmark classifier from scratch on a JSON dataset and save it."""
+
     def _split_train_val(
-    x_data: np.ndarray,
-    y_data: np.ndarray,
-    val_split: float,
-    random_state: int,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    num_samples = len(x_data)
-    num_classes = len(np.unique(y_data))
-    if num_samples < num_classes * 3 or not (0.0 < val_split < 0.5):
-        return None
-
-    rng = np.random.default_rng(random_state)
-    val_indices_list: list[np.ndarray] = []
-    train_indices_list: list[np.ndarray] = []
-
-    for cls_id in np.unique(y_data):
-        cls_idx = np.flatnonzero(y_data == cls_id)
-        shuffled = rng.permutation(cls_idx)
-        n_val = max(1, int(round(len(shuffled) * val_split)))
-        if len(shuffled) - n_val < 1:
+        x_arr: np.ndarray,
+        y_arr: np.ndarray,
+        split_ratio: float,
+        seed: int,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+        num_samples = len(x_arr)
+        num_classes = len(np.unique(y_arr))
+        if num_samples < num_classes * 3 or not (0.0 < split_ratio < 0.5):
             return None
-        val_indices_list.append(shuffled[:n_val])
-        train_indices_list.append(shuffled[n_val:])
 
-    train_idx = rng.permutation(np.concatenate(train_indices_list))
-    val_idx = rng.permutation(np.concatenate(val_indices_list))
-    return x_data[train_idx], x_data[val_idx], y_data[train_idx], y_data[val_idx]
-    split = _split_train_val(x_data, y_data, val_split=val_split, random_state=random_state)
+        rng = np.random.default_rng(seed)
+        val_indices_list: list[np.ndarray] = []
+        train_indices_list: list[np.ndarray] = []
+
+        for cls_id in np.unique(y_arr):
+            cls_idx = np.flatnonzero(y_arr == cls_id)
+            shuffled = rng.permutation(cls_idx)
+            n_val = max(1, int(round(len(shuffled) * split_ratio)))
+            if len(shuffled) - n_val < 1:
+                return None
+            val_indices_list.append(shuffled[:n_val])
+            train_indices_list.append(shuffled[n_val:])
+
+        train_idx = rng.permutation(np.concatenate(train_indices_list))
+        val_idx = rng.permutation(np.concatenate(val_indices_list))
+        return x_arr[train_idx], x_arr[val_idx], y_arr[train_idx], y_arr[val_idx]
+
+    x_data, y_data, label_map = load_landmark_dataset(json_path)
+    num_classes = len(label_map)
+    if num_classes < 2:
+        raise ValueError(f"Need at least 2 classes to train, got {num_classes}.")
+
+    split = _split_train_val(
+        x_data,
+        y_data,
+        split_ratio=val_split,
+        seed=random_state,
+    )
     if split is not None:
         x_train, x_val, y_train, y_val = split
         validation_data: tuple[np.ndarray, np.ndarray] | None = (x_val, y_val)
