@@ -3,15 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sign Language Digit Recognition (1-10)</title>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <title>Hand Landmark Sign Recognition</title>
   <style>
     :root {
       --bg: #0f172a;
       --card: #1e293b;
       --text: #f8fafc;
       --muted: #94a3b8;
-      --accent: #22c55e;
       --btn: #3b82f6;
       --btn-secondary: #475569;
     }
@@ -23,25 +21,10 @@
       background: var(--bg);
       color: var(--text);
     }
-    .container {
-      max-width: 780px;
-      margin: 0 auto;
-    }
-    h1 {
-      margin: 0 0 8px;
-      font-size: 1.6rem;
-    }
-    .subtitle {
-      margin: 0 0 18px;
-      color: var(--muted);
-      font-size: 0.95rem;
-    }
-    .controls {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 16px;
-    }
+    .container { max-width: 780px; margin: 0 auto; }
+    h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    .subtitle { margin: 0 0 18px; color: var(--muted); font-size: 0.95rem; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
     button {
       padding: 10px 16px;
       font-size: 0.95rem;
@@ -52,13 +35,8 @@
       color: #fff;
       background: var(--btn);
     }
-    button.secondary {
-      background: var(--btn-secondary);
-    }
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
+    button.secondary { background: var(--btn-secondary); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
     .stage {
       width: 100%;
       max-width: 640px;
@@ -68,19 +46,15 @@
       border-radius: 12px;
       overflow: hidden;
     }
-    canvas {
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
+    canvas { width: 100%; height: 100%; display: block; }
     .status-box {
       margin-top: 16px;
       padding: 14px 16px;
       border-radius: 10px;
       background: var(--card);
       border: 1px solid #334155;
-      font-size: 1.15rem;
-      font-weight: 700;
+      font-size: 1.05rem;
+      font-weight: 600;
     }
     .hint {
       margin-top: 10px;
@@ -92,11 +66,11 @@
 </head>
 <body>
   <div class="container">
-    <h1>Nhận diện ký hiệu số (1–10) qua Webcam</h1>
-    <p class="subtitle">Chạy trực tiếp trên trình duyệt bằng TensorFlow.js qua GitHub Pages — không gửi video lên máy chủ.</p>
+    <h1>Khung Xương Bàn Tay 21 Điểm — Sign Language</h1>
+    <p class="subtitle">Trích xuất và chuẩn hóa 21 điểm khớp bàn tay trực tiếp trên trình duyệt (GitHub Pages).</p>
 
     <div class="controls">
-      <button id="startBtn">Bật Webcam &amp; Tải Model</button>
+      <button id="startBtn">Bật Webcam &amp; Khung Xương</button>
       <button id="stopBtn" class="secondary" disabled>Tắt Webcam</button>
     </div>
 
@@ -107,15 +81,24 @@
 
     <div id="status" class="status-box">Trạng thái: Sẵn sàng</div>
     <p class="hint">
-      Hướng dẫn: Bấm <strong>Bật Webcam &amp; Tải Model</strong>, cấp quyền Camera cho trình duyệt, sau đó đưa bàn tay vào vùng khung xanh bên phải màn hình.
+      Đưa bàn tay vào trước webcam: hệ thống vẽ 21 khớp + đường nối xương và chuẩn hóa vector 63 chiều quanh gốc cổ tay.
     </p>
   </div>
 
-  <script>
-    const LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
-    const MODEL_URL = "./model/model.json";
-    const CONFIDENCE_THRESHOLD = 0.85;
-    const SMOOTHING_FRAMES = 5;
+  <script type="module">
+    import {
+      FilesetResolver,
+      HandLandmarker,
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      [5, 9], [9, 10], [10, 11], [11, 12],
+      [9, 13], [13, 14], [14, 15], [15, 16],
+      [13, 17], [17, 18], [18, 19], [19, 20],
+      [0, 17],
+    ];
 
     const videoEl = document.getElementById("video");
     const canvasEl = document.getElementById("canvas");
@@ -124,25 +107,73 @@
     const startBtn = document.getElementById("startBtn");
     const stopBtn = document.getElementById("stopBtn");
 
-    let model = null;
+    let handLandmarker = null;
     let stream = null;
     let animId = null;
     let running = false;
-    const historyQueue = [];
+    let lastVideoTime = -1;
 
-    function smoothProbabilities(probs) {
-      historyQueue.push(probs);
-      if (historyQueue.length > SMOOTHING_FRAMES) {
-        historyQueue.shift();
+    function normalizeLandmarks21(landmarks) {
+      if (!Array.isArray(landmarks) || landmarks.length !== 21) {
+        return null;
       }
-      const numClasses = probs.length;
-      const avg = new Array(numClasses).fill(0);
-      for (const item of historyQueue) {
-        for (let i = 0; i < numClasses; i++) {
-          avg[i] += item[i];
+      const wrist = landmarks[0];
+      const centered = landmarks.map((pt) => [
+        pt.x - wrist.x,
+        pt.y - wrist.y,
+        (pt.z ?? 0) - (wrist.z ?? 0),
+      ]);
+
+      let maxVal = 0;
+      for (const [x, y, z] of centered) {
+        maxVal = Math.max(maxVal, Math.abs(x), Math.abs(y), Math.abs(z));
+      }
+
+      const vec = [];
+      for (const [x, y, z] of centered) {
+        if (maxVal > 0) {
+          vec.push(x / maxVal, y / maxVal, z / maxVal);
+        } else {
+          vec.push(0, 0, 0);
         }
       }
-      return avg.map((v) => v / historyQueue.length);
+      return vec;
+    }
+
+    function drawSkeleton(landmarks, width, height) {
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2.5;
+      for (const [i, j] of HAND_CONNECTIONS) {
+        const p1 = landmarks[i];
+        const p2 = landmarks[j];
+        ctx.beginPath();
+        ctx.moveTo(p1.x * width, p1.y * height);
+        ctx.lineTo(p2.x * width, p2.y * height);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = "#22c55e";
+      for (const pt of landmarks) {
+        ctx.beginPath();
+        ctx.arc(pt.x * width, pt.y * height, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    async function initHandLandmarker() {
+      if (handLandmarker) return;
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      handLandmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+          delegate: "GPU",
+        },
+        runningMode: "VIDEO",
+        numHands: 1,
+      });
     }
 
     async function openCamera() {
@@ -170,16 +201,14 @@
         stream.getTracks().forEach((track) => track.stop());
         stream = null;
       }
-      historyQueue.length = 0;
       ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
       startBtn.disabled = false;
       stopBtn.disabled = true;
       statusEl.textContent = "Trạng thái: Đã tắt webcam";
     }
 
-    async function predictFrame() {
-      if (!running || !model) return;
-
+    function loop() {
+      if (!running) return;
       const w = canvasEl.width;
       const h = canvasEl.height;
 
@@ -188,55 +217,42 @@
       ctx.drawImage(videoEl, -w, 0, w, h);
       ctx.restore();
 
-      const x1 = Math.floor(0.5 * w);
-      const y1 = Math.floor(0.1 * h);
-      const roiW = Math.floor(0.45 * w);
-      const roiH = Math.floor(0.75 * h);
+      if (handLandmarker && videoEl.currentTime !== lastVideoTime) {
+        lastVideoTime = videoEl.currentTime;
+        // Lật ngang ra một canvas tạm hoặc dùng trực tiếp ảnh đã lật
+        const tempCanvas = document.createElement("canvas");
+        tempCanvas.width = w;
+        tempCanvas.height = h;
+        const tempCtx = tempCanvas.getContext("2d");
+        tempCtx.save();
+        tempCtx.scale(-1, 1);
+        tempCtx.drawImage(videoEl, -w, 0, w, h);
+        tempCtx.restore();
 
-      ctx.strokeStyle = "#22c55e";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(x1, y1, roiW, roiH);
-
-      const avgProbs = tf.tidy(() => {
-        const img = tf.browser.fromPixels(canvasEl);
-        const roi = img.slice([y1, x1, 0], [roiH, roiW, 3]);
-        const resized = tf.image.resizeBilinear(roi, [224, 224]);
-        const input = resized.toFloat().div(255.0).expandDims(0);
-        const output = model.predict(input);
-        return smoothProbabilities(Array.from(output.dataSync()));
-      });
-
-      let bestIdx = 0;
-      for (let i = 1; i < avgProbs.length; i++) {
-        if (avgProbs[i] > avgProbs[bestIdx]) {
-          bestIdx = i;
+        const results = handLandmarker.detectForVideo(tempCanvas, performance.now());
+        if (results.landmarks && results.landmarks.length > 0) {
+          const handPts = results.landmarks[0];
+          drawSkeleton(handPts, w, h);
+          const normVec = normalizeLandmarks21(handPts);
+          statusEl.textContent = `Đã bắt 21 điểm khớp (vector chuẩn hóa: ${normVec ? normVec.length : 0} chiều)`;
+        } else {
+          statusEl.textContent = "Đang theo dõi: Đưa 1 bàn tay vào khung hình...";
         }
       }
 
-      const bestConf = avgProbs[bestIdx];
-      const bestLabel = LABELS[bestIdx] ?? String(bestIdx);
-
-      if (bestConf >= CONFIDENCE_THRESHOLD) {
-        statusEl.textContent = `Kết quả: Số ${bestLabel} (${(bestConf * 100).toFixed(1)}%)`;
-      } else {
-        statusEl.textContent = "Đưa bàn tay vào vùng khung xanh bên phải...";
-      }
-
-      animId = requestAnimationFrame(predictFrame);
+      animId = requestAnimationFrame(loop);
     }
 
     startBtn.addEventListener("click", async () => {
       startBtn.disabled = true;
-      statusEl.textContent = "Đang tải mô hình và bật webcam...";
+      statusEl.textContent = "Đang tải HandLandmarker và bật webcam...";
       try {
-        if (!model) {
-          model = await tf.loadLayersModel(MODEL_URL);
-        }
+        await initHandLandmarker();
         await openCamera();
         running = true;
         stopBtn.disabled = false;
-        statusEl.textContent = "Đang nhận diện trực tiếp...";
-        predictFrame();
+        statusEl.textContent = "Đang nhận diện khung xương bàn tay...";
+        loop();
       } catch (err) {
         statusEl.textContent = `Lỗi: ${err.message}`;
         startBtn.disabled = false;
