@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from sklearn.model_selection import train_test_split
 from tensorflow import keras
 
 from src.landmark_model import build_landmark_classifier
@@ -89,53 +88,40 @@ def train_initial_model(
     random_state: int = 42,
 ) -> tuple[keras.Model, dict[str, int], dict[str, list[float]]]:
     """Train a landmark classifier from scratch on a JSON dataset and save it."""
-    x_data, y_data, label_map = load_landmark_dataset(json_path)
-    num_classes = len(label_map)
-    if num_classes < 2:
-        raise ValueError(f"Need at least 2 classes to train, got {num_classes}.")
+    def _split_train_val(
+    x_data: np.ndarray,
+    y_data: np.ndarray,
+    val_split: float,
+    random_state: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    num_samples = len(x_data)
+    num_classes = len(np.unique(y_data))
+    if num_samples < num_classes * 3 or not (0.0 < val_split < 0.5):
+        return None
 
-    if len(x_data) >= num_classes * 3 and 0.0 < val_split < 0.5:
-        stratify_target = y_data if np.min(np.bincount(y_data)) >= 2 else None
-        x_train, x_val, y_train, y_val = train_test_split(
-            x_data,
-            y_data,
-            test_size=val_split,
-            random_state=random_state,
-            stratify=stratify_target,
-        )
+    rng = np.random.default_rng(random_state)
+    val_indices_list: list[np.ndarray] = []
+    train_indices_list: list[np.ndarray] = []
+
+    for cls_id in np.unique(y_data):
+        cls_idx = np.flatnonzero(y_data == cls_id)
+        shuffled = rng.permutation(cls_idx)
+        n_val = max(1, int(round(len(shuffled) * val_split)))
+        if len(shuffled) - n_val < 1:
+            return None
+        val_indices_list.append(shuffled[:n_val])
+        train_indices_list.append(shuffled[n_val:])
+
+    train_idx = rng.permutation(np.concatenate(train_indices_list))
+    val_idx = rng.permutation(np.concatenate(val_indices_list))
+    return x_data[train_idx], x_data[val_idx], y_data[train_idx], y_data[val_idx]
+    split = _split_train_val(x_data, y_data, val_split=val_split, random_state=random_state)
+    if split is not None:
+        x_train, x_val, y_train, y_val = split
         validation_data: tuple[np.ndarray, np.ndarray] | None = (x_val, y_val)
     else:
         x_train, y_train = x_data, y_data
         validation_data = None
-
-    model = build_landmark_classifier(
-        input_dim=int(x_train.shape[1]),
-        num_classes=num_classes,
-        learning_rate=learning_rate,
-    )
-
-    history = model.fit(
-        x_train,
-        y_train,
-        epochs=epochs,
-        batch_size=batch_size,
-        validation_data=validation_data,
-        verbose=0,
-    )
-
-    out_path = Path(output_model_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    model.save(out_path)
-
-    label_map_path = out_path.with_suffix(".labels.json")
-    with label_map_path.open("w", encoding="utf-8") as f:
-        json.dump(label_map, f, ensure_ascii=False, indent=2)
-
-    return (
-        model,
-        label_map,
-        {k: [float(v) for v in vals] for k, vals in history.history.items()},
-    )
 
 
 def continue_training_model(
