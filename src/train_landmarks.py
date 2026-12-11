@@ -157,7 +157,12 @@ def train_initial_model(
     with label_map_path.open("w", encoding="utf-8") as f:
         json.dump(label_map, f, ensure_ascii=False, indent=2)
 
-    return model, label_map, {k: [float(v) for v in vals] for k, vals in history.history.items()}
+    return (
+        model,
+        label_map,
+        {k: [float(v) for v in vals] for k, vals in history.history.items()},
+    )
+
 
 def continue_training_model(
     model_path: str | Path,
