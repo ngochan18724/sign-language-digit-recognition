@@ -102,7 +102,11 @@ jobs:
           python-version: "3.11"
 
       
-          
+      - name: Install dependencies for export
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy tensorflow
+ 
       - name: Export Keras model to TensorFlow.js
         run: |
           python scripts/export_tfjs_mlp.py --model "${{ inputs.model_path }}" --out web/model
