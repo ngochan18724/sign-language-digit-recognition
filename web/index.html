@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hand Landmark Sign Recognition</title>
+  <title>Hand Landmark Sign Recognition — Digit Dataset Recorder</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -11,6 +11,8 @@
       --text: #f8fafc;
       --muted: #94a3b8;
       --btn: #3b82f6;
+      --btn-green: #16a34a;
+      --btn-red: #dc2626;
       --btn-secondary: #475569;
     }
     * { box-sizing: border-box; }
@@ -21,13 +23,35 @@
       background: var(--bg);
       color: var(--text);
     }
-    .container { max-width: 780px; margin: 0 auto; }
-    h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    .container { max-width: 820px; margin: 0 auto; }
+    h1 { margin: 0 0 8px; font-size: 1.55rem; }
     .subtitle { margin: 0 0 18px; color: var(--muted); font-size: 0.95rem; }
-    .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
-    button {
-      padding: 10px 16px;
+    .controls, .recorder-bar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .recorder-bar {
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid #334155;
+    }
+    label { font-size: 0.92rem; color: var(--muted); font-weight: 600; }
+    select {
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: var(--text);
       font-size: 0.95rem;
+      font-weight: 600;
+    }
+    button {
+      padding: 9px 14px;
+      font-size: 0.92rem;
       font-weight: 600;
       border: 0;
       border-radius: 8px;
@@ -35,6 +59,8 @@
       color: #fff;
       background: var(--btn);
     }
+    button.green { background: var(--btn-green); }
+    button.red { background: var(--btn-red); }
     button.secondary { background: var(--btn-secondary); }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     .stage {
@@ -48,30 +74,49 @@
     }
     canvas { width: 100%; height: 100%; display: block; }
     .status-box {
-      margin-top: 16px;
+      margin-top: 14px;
       padding: 14px 16px;
       border-radius: 10px;
       background: var(--card);
       border: 1px solid #334155;
-      font-size: 1.05rem;
-      font-weight: 600;
-    }
-    .hint {
-      margin-top: 10px;
-      color: var(--muted);
-      font-size: 0.88rem;
+      font-size: 0.98rem;
       line-height: 1.5;
+    }
+    .counts {
+      margin-top: 8px;
+      font-size: 0.88rem;
+      color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
   </style>
 </head>
 <body>
   <div class="container">
-    <h1>Khung Xương Bàn Tay 21 Điểm — Sign Language</h1>
-    <p class="subtitle">Trích xuất và chuẩn hóa 21 điểm khớp bàn tay trực tiếp trên trình duyệt (GitHub Pages).</p>
+    <h1>Thu Thập Mẫu Khung Xương 21 Điểm — Nhận Diện Số</h1>
+    <p class="subtitle">Ghi vector 63 chiều đã chuẩn hóa quanh cổ tay trực tiếp từ webcam để huấn luyện mô hình.</p>
 
     <div class="controls">
-      <button id="startBtn">Bật Webcam &amp; Khung Xương</button>
+      <button id="startBtn">1. Bật Webcam</button>
       <button id="stopBtn" class="secondary" disabled>Tắt Webcam</button>
+    </div>
+
+    <div class="recorder-bar">
+      <label for="labelSelect">Nhãn số:</label>
+      <select id="labelSelect">
+        <option value="0">0</option>
+        <option value="1" selected>1</option>
+        <option value="2">2</option>
+        <option value="3">3</option>
+        <option value="4">4</option>
+        <option value="5">5</option>
+        <option value="6">6</option>
+        <option value="7">7</option>
+        <option value="8">8</option>
+        <option value="9">9</option>
+      </select>
+      <button id="recordBtn" class="green" disabled>2. Bắt đầu ghi mẫu</button>
+      <button id="downloadBtn" disabled>3. Tải JSON (0 mẫu)</button>
+      <button id="clearBtn" class="red" disabled>Xóa dữ liệu đã ghi</button>
     </div>
 
     <div class="stage">
@@ -79,10 +124,10 @@
       <canvas id="canvas" width="640" height="480"></canvas>
     </div>
 
-    <div id="status" class="status-box">Trạng thái: Sẵn sàng</div>
-    <p class="hint">
-      Đưa bàn tay vào trước webcam: hệ thống vẽ 21 khớp + đường nối xương và chuẩn hóa vector 63 chiều quanh gốc cổ tay.
-    </p>
+    <div class="status-box">
+      <div id="status">Trạng thái: Sẵn sàng</div>
+      <div id="counts" class="counts">Thống kê mẫu theo nhãn: chưa có dữ liệu</div>
+    </div>
   </div>
 
   <script type="module">
@@ -104,14 +149,23 @@
     const canvasEl = document.getElementById("canvas");
     const ctx = canvasEl.getContext("2d");
     const statusEl = document.getElementById("status");
+    const countsEl = document.getElementById("counts");
     const startBtn = document.getElementById("startBtn");
     const stopBtn = document.getElementById("stopBtn");
+    const labelSelect = document.getElementById("labelSelect");
+    const recordBtn = document.getElementById("recordBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const clearBtn = document.getElementById("clearBtn");
 
     let handLandmarker = null;
     let stream = null;
     let animId = null;
     let running = false;
+    let isRecording = false;
     let lastVideoTime = -1;
+
+    // Lưu danh sách { label: string, features: number[] }
+    const samples = [];
 
     function normalizeLandmarks21(landmarks) {
       if (!Array.isArray(landmarks) || landmarks.length !== 21) {
@@ -140,8 +194,29 @@
       return vec;
     }
 
+    function updateStatsUI() {
+      downloadBtn.textContent = `3. Tải JSON (${samples.length} mẫu)`;
+      downloadBtn.disabled = samples.length === 0;
+      clearBtn.disabled = samples.length === 0;
+
+      if (samples.length === 0) {
+        countsEl.textContent = "Thống kê mẫu theo nhãn: chưa có dữ liệu";
+        return;
+      }
+
+      const map = {};
+      for (const item of samples) {
+        map[item.label] = (map[item.label] || 0) + 1;
+      }
+      const summary = Object.keys(map)
+        .sort()
+        .map((k) => `[${k}]: ${map[k]}`)
+        .join(" | ");
+      countsEl.textContent = `Thống kê mẫu theo nhãn: ${summary}`;
+    }
+
     function drawSkeleton(landmarks, width, height) {
-      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeStyle = isRecording ? "#f59e0b" : "#38bdf8";
       ctx.lineWidth = 2.5;
       for (const [i, j] of HAND_CONNECTIONS) {
         const p1 = landmarks[i];
@@ -152,7 +227,7 @@
         ctx.stroke();
       }
 
-      ctx.fillStyle = "#22c55e";
+      ctx.fillStyle = isRecording ? "#ef4444" : "#22c55e";
       for (const pt of landmarks) {
         ctx.beginPath();
         ctx.arc(pt.x * width, pt.y * height, 4.5, 0, Math.PI * 2);
@@ -191,7 +266,15 @@
       await videoEl.play();
     }
 
+    function stopRecordingIfNeeded() {
+      if (!isRecording) return;
+      isRecording = false;
+      recordBtn.textContent = "2. Bắt đầu ghi mẫu";
+      recordBtn.className = "green";
+    }
+
     function closeCamera() {
+      stopRecordingIfNeeded();
       running = false;
       if (animId) {
         cancelAnimationFrame(animId);
@@ -204,8 +287,14 @@
       ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
       startBtn.disabled = false;
       stopBtn.disabled = true;
+      recordBtn.disabled = true;
       statusEl.textContent = "Trạng thái: Đã tắt webcam";
     }
+
+    const tempCanvas = document.createElement("canvas");
+    tempCanvas.width = 640;
+    tempCanvas.height = 480;
+    const tempCtx = tempCanvas.getContext("2d");
 
     function loop() {
       if (!running) return;
@@ -219,11 +308,6 @@
 
       if (handLandmarker && videoEl.currentTime !== lastVideoTime) {
         lastVideoTime = videoEl.currentTime;
-        // Lật ngang ra một canvas tạm hoặc dùng trực tiếp ảnh đã lật
-        const tempCanvas = document.createElement("canvas");
-        tempCanvas.width = w;
-        tempCanvas.height = h;
-        const tempCtx = tempCanvas.getContext("2d");
         tempCtx.save();
         tempCtx.scale(-1, 1);
         tempCtx.drawImage(videoEl, -w, 0, w, h);
@@ -234,9 +318,19 @@
           const handPts = results.landmarks[0];
           drawSkeleton(handPts, w, h);
           const normVec = normalizeLandmarks21(handPts);
-          statusEl.textContent = `Đã bắt 21 điểm khớp (vector chuẩn hóa: ${normVec ? normVec.length : 0} chiều)`;
+
+          if (isRecording && normVec) {
+            const currentLabel = labelSelect.value;
+            samples.push({ label: currentLabel, features: normVec });
+            updateStatsUI();
+            statusEl.textContent = `Đang GHI MẪU cho số [${currentLabel}]... (${samples.length} mẫu)`;
+          } else {
+            statusEl.textContent = `Đã bắt 21 điểm khớp — Sẵn sàng ghi cho số [${labelSelect.value}]`;
+          }
         } else {
-          statusEl.textContent = "Đang theo dõi: Đưa 1 bàn tay vào khung hình...";
+          statusEl.textContent = isRecording
+            ? "Đang ghi nhưng chưa thấy bàn tay trong khung hình..."
+            : "Đang theo dõi: Đưa 1 bàn tay vào khung hình...";
         }
       }
 
@@ -251,6 +345,7 @@
         await openCamera();
         running = true;
         stopBtn.disabled = false;
+        recordBtn.disabled = false;
         statusEl.textContent = "Đang nhận diện khung xương bàn tay...";
         loop();
       } catch (err) {
@@ -260,6 +355,41 @@
     });
 
     stopBtn.addEventListener("click", closeCamera);
+
+    recordBtn.addEventListener("click", () => {
+      isRecording = !isRecording;
+      if (isRecording) {
+        recordBtn.textContent = "Dừng ghi mẫu";
+        recordBtn.className = "red";
+      } else {
+        recordBtn.textContent = "2. Bắt đầu ghi mẫu";
+        recordBtn.className = "green";
+        statusEl.textContent = `Đã dừng ghi. Tổng cộng ${samples.length} mẫu.`;
+      }
+    });
+
+    downloadBtn.addEventListener("click", () => {
+      const payload = {
+        version: 1,
+        feature_dim: 63,
+        total_samples: samples.length,
+        samples,
+      };
+      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `landmarks_digits_${Date.now()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    clearBtn.addEventListener("click", () => {
+      stopRecordingIfNeeded();
+      samples.length = 0;
+      updateStatsUI();
+      statusEl.textContent = "Đã xóa toàn bộ mẫu trong phiên hiện tại.";
+    });
   </script>
 </body>
 </html>
