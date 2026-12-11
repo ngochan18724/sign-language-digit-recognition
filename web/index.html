@@ -3,326 +3,56 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" href="data:," />
-  <title>Hand Landmark Sign Recognition</title>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+  <title>Test Tối Giản</title>
   <style>
-    :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --card: #0b1220;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --err: #ef4444;
-      --border: #334155;
-    }
-    * { box-sizing: border-box; }
     body {
-      margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      padding: 20px;
+      font-family: system-ui, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 32px;
     }
-    .container {
-      max-width: 1120px;
-      margin: 0 auto;
-      display: grid;
-      grid-template-columns: 1.35fr 1fr;
-      gap: 20px;
-    }
-    @media (max-width: 900px) {
-      .container { grid-template-columns: 1fr; }
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px;
-    }
-    .stage {
-      position: relative;
-      width: 100%;
-      aspect-ratio: 4 / 3;
-      background: #020617;
-      border-radius: 10px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-    }
-    video, canvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      transform: scaleX(-1);
-    }
-    .prediction-box {
-      margin-top: 14px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 16px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .pred-digit {
-      font-size: 44px;
-      font-weight: 800;
-      line-height: 1;
-      color: var(--accent);
-      min-width: 64px;
-      text-align: center;
-    }
-    .pred-meta { flex: 1; }
-    .pred-label { font-size: 16px; font-weight: 600; }
-    .pred-conf { font-size: 13px; color: var(--muted); margin-top: 4px; }
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-top: 14px;
-    }
-    button, select {
-      background: var(--card);
-      color: var(--text);
-      border: 1px solid var(--border);
+    button {
+      font-size: 16px;
+      padding: 12px 20px;
       border-radius: 8px;
-      padding: 9px 14px;
-      font-size: 14px;
-      cursor: pointer;
-    }
-    button.primary {
-      background: var(--accent);
+      border: 0;
+      background: #38bdf8;
       color: #082f49;
       font-weight: 700;
-      border-color: transparent;
+      cursor: pointer;
     }
-    button.recording {
-      background: var(--err);
-      color: #fff;
-      font-weight: 700;
-      border-color: transparent;
-    }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    .status {
-      margin-top: 12px;
-      font-size: 13px;
-      color: var(--muted);
-      line-height: 1.5;
-    }
-    .badge-ok { color: var(--ok); font-weight: 600; }
-    .badge-warn { color: var(--warn); font-weight: 600; }
-    .badge-err { color: var(--err); font-weight: 600; }
-    .counts {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 8px;
-      margin-top: 14px;
-    }
-    .count-item {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px;
-      text-align: center;
-      font-size: 13px;
-    }
-    .count-item strong { display: block; font-size: 16px; margin-top: 2px; }
-    .probs-list {
-      margin-top: 12px;
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 6px 14px;
-      font-size: 13px;
-    }
-    .prob-row {
-      display: flex;
-      justify-content: space-between;
-      border-bottom: 1px dashed #1e293b;
-      padding: 3px 0;
+    #out {
+      margin-top: 18px;
+      font-size: 18px;
+      color: #22c55e;
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="card">
-      <div class="stage">
-        <video id="video" playsinline muted></video>
-        <canvas id="canvas"></canvas>
-      </div>
-
-      <div class="prediction-box">
-        <div id="predDigit" class="pred-digit">--</div>
-        <div class="pred-meta">
-          <div id="predText" class="pred-label">Đang chờ model &amp; bàn tay...</div>
-          <div id="predConf" class="pred-conf">Độ tin cậy: --</div>
-        </div>
-      </div>
-
-      <div class="controls">
-        <button id="btnStart" type="button" class="primary">Bật Webcam</button>
-        <button id="btnReloadModel" type="button">Tải lại Model</button>
-      </div>
-
-      <div id="statusBox" class="status">
-        Model TF.js: <span id="modelStatus" class="badge-warn">Chưa tải</span>
-        <div id="debugMsg" style="margin-top: 4px;"></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <h3 style="margin-top: 0;">Thu thập mẫu &amp; Xuất dữ liệu</h3>
-
-      <div class="controls" style="margin-top: 0;">
-        <label for="labelSelect" style="align-self: center; font-size: 14px;">Nhãn số:</label>
-        <select id="labelSelect">
-          <option value="0">0</option>
-          <option value="1">1</option>
-          <option value="2">2</option>
-          <option value="3">3</option>
-          <option value="4">4</option>
-          <option value="5">5</option>
-          <option value="6">6</option>
-          <option value="7">7</option>
-          <option value="8">8</option>
-          <option value="9">9</option>
-        </select>
-        <button id="btnRecord" type="button" class="primary">Bắt đầu ghi mẫu</button>
-        <button id="btnDownload" type="button">Tải JSON (<span id="totalSamples">0</span>)</button>
-        <button id="btnClear" type="button">Xóa mẫu</button>
-      </div>
-
-      <div id="countsGrid" class="counts"></div>
-
-      <h4 style="margin: 18px 0 6px;">Xác suất từng lớp</h4>
-      <div id="probsList" class="probs-list"></div>
-    </div>
-  </div>
+  <h2>Test nút bấm &amp; JS</h2>
+  <button id="testBtn" type="button">Bấm thử</button>
+  <div id="out">Chưa bấm (JS chưa chạy nếu bấm không đổi dòng này)</div>
 
   <script>
-    window.addEventListener("DOMContentLoaded", function () {
-      var MODEL_URL = "./model/model.json";
-      var LABELS_URL = "./model/labels.json";
-      var CONFIDENCE_THRESHOLD = 0.65;
-      var SMOOTH_WINDOW = 6;
-      var DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-
-      var videoEl = document.getElementById("video");
-      var canvasEl = document.getElementById("canvas");
-      var ctx = canvasEl.getContext("2d");
-
-      var predDigitEl = document.getElementById("predDigit");
-      var predTextEl = document.getElementById("predText");
-      var predConfEl = document.getElementById("predConf");
-      var modelStatusEl = document.getElementById("modelStatus");
-      var debugMsgEl = document.getElementById("debugMsg");
-
-      var btnStart = document.getElementById("btnStart");
-      var btnReloadModel = document.getElementById("btnReloadModel");
-      var labelSelect = document.getElementById("labelSelect");
-      var btnRecord = document.getElementById("btnRecord");
-      var btnDownload = document.getElementById("btnDownload");
-      var btnClear = document.getElementById("btnClear");
-      var totalSamplesEl = document.getElementById("totalSamples");
-      var countsGridEl = document.getElementById("countsGrid");
-      var probsListEl = document.getElementById("probsList");
-
-      var classifierModel = null;
-      var idToLabel = {};
-      var isRecording = false;
-      var recordedSamples = [];
-      var recentPredictions = [];
-      var cameraStarted = false;
-      var handsInstance = null;
-      var rafId = null;
-
-      function setDebug(msg) {
-        if (debugMsgEl) debugMsgEl.textContent = msg || "";
+    (function () {
+      var out = document.getElementById("out");
+      var btn = document.getElementById("testBtn");
+      if (out) {
+        out.textContent = "JS đã tải xong — hãy bấm nút";
+        out.style.color = "#f8fafc";
       }
-
-      function renderCounts() {
-        var counts = {};
-        for (var i = 0; i < DIGITS.length; i++) counts[DIGITS[i]] = 0;
-        for (var j = 0; j < recordedSamples.length; j++) {
-          var key = String(recordedSamples[j].label);
-          counts[key] = (counts[key] || 0) + 1;
-        }
-        countsGridEl.innerHTML = DIGITS.map(function (d) {
-          return '<div class="count-item">Nhãn ' + d + "<strong>" + (counts[d] || 0) + "</strong></div>";
-        }).join("");
-        totalSamplesEl.textContent = String(recordedSamples.length);
-      }
-
-      function renderProbabilities(items) {
-        if (!items || !items.length) {
-          probsListEl.innerHTML = '<div style="color: var(--muted);">Chưa có dữ liệu suy luận</div>';
-          return;
-        }
-        probsListEl.innerHTML = items.map(function (it) {
-          return (
-            '<div class="prob-row">' +
-            "<span>Nhãn <strong>" + it.label + "</strong></span>" +
-            "<span>" + (it.prob * 100).toFixed(1) + "%</span>" +
-            "</div>"
-          );
-        }).join("");
-      }
-
-      function normalizeLandmarks21(landmarks) {
-        if (!landmarks || landmarks.length !== 21) return null;
-        var wrist = landmarks[0];
-        var midMcp = landmarks[9];
-        var dx = midMcp.x - wrist.x;
-        var dy = midMcp.y - wrist.y;
-        var dz = (midMcp.z || 0) - (wrist.z || 0);
-        var scale = Math.hypot(dx, dy, dz);
-        var safeScale = scale > 1e-6 ? scale : 1.0;
-
-        var vec = [];
-        for (var i = 0; i < 21; i++) {
-          var pt = landmarks[i];
-          vec.push((pt.x - wrist.x) / safeScale);
-          vec.push((pt.y - wrist.y) / safeScale);
-          vec.push(((pt.z || 0) - (wrist.z || 0)) / safeScale);
-        }
-        return vec;
-      }
-
-      async function loadClassifierModel() {
-        modelStatusEl.className = "badge-warn";
-        modelStatusEl.textContent = "Đang tải...";
-        try {
-          idToLabel = {};
-          for (var i = 0; i < DIGITS.length; i++) idToLabel[i] = DIGITS[i];
-
-          try {
-            var labelRes = await fetch(LABELS_URL, { cache: "no-store" });
-            if (labelRes.ok) {
-              var parsed = await labelRes.json();
-              if (Array.isArray(parsed)) {
-                idToLabel = {};
-                for (var idx = 0; idx < parsed.length; idx++) idToLabel[idx] = String(parsed[idx]);
-              } else if (parsed && typeof parsed === "object") {
-                idToLabel = {};
-                Object.keys(parsed).forEach(function (k) {
-                  idToLabel[Number(parsed[k])] = String(k);
-                });
-              }
-            }
-          } catch (_) {}
-
-          if (typeof window.tf === "undefined" || typeof window.tf.loadLayersModel !== "function") {
-            throw new Error("TF.js chưa tải xong");
+      var count = 0;
+      if (btn) {
+        btn.addEventListener("click", function () {
+          count += 1;
+          console.log("Đã bấm nút lần:", count);
+          if (out) {
+            out.textContent = "Đã bấm thành công " + count + " lần!";
+            out.style.color = "#22c55e";
           }
-
-          if (classifierModel) {
-            classifier
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
