@@ -107,7 +107,7 @@ def train_initial_model(
         for cls_id in np.unique(y_arr):
             cls_idx = np.flatnonzero(y_arr == cls_id)
             shuffled = rng.permutation(cls_idx)
-            n_val = max(1, int(round(len(shuffled) * split_ratio)))
+            n_val = max(1, round(len(shuffled) * split_ratio))
             if len(shuffled) - n_val < 1:
                 return None
             val_indices_list.append(shuffled[:n_val])
@@ -135,6 +135,20 @@ def train_initial_model(
         x_train, y_train = x_data, y_data
         validation_data = None
 
+    model = build_landmark_classifier(
+        input_dim=int(x_train.shape[1]),
+        num_classes=num_classes,
+        learning_rate=learning_rate,
+    )
+
+    history = model.fit(
+        x_train,
+        y_train,
+        epochs=epochs,
+        batch_size=batch_size,
+        validation_data=validation_data,
+        verbose=0,
+    )
 
 def continue_training_model(
     model_path: str | Path,
