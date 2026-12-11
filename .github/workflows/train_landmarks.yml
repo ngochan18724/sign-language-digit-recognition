@@ -104,7 +104,7 @@ jobs:
       - name: Install tensorflowjs and convert model
         run: |
           python -m pip install --upgrade pip
-          pip install tensorflowjs
+          pip install tensorflowjs "protobuf>=6.31.1,<7"
           rm -rf web/model
           mkdir -p web/model
           tensorflowjs_converter --input_format=keras "${{ inputs.model_path }}" web/model
