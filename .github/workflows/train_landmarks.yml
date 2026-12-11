@@ -1,0 +1,74 @@
+name: Train Landmark Model
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Chế độ: train (lần đầu) hoặc continue (train tiếp)"
+        required: true
+        default: "train"
+        type: choice
+        options:
+          - train
+          - continue
+      data_path:
+        description: "Đường dẫn file JSON dữ liệu trong repo (vd: data/landmarks_digits.json)"
+        required: true
+        default: "data/landmarks_digits.json"
+        type: string
+      model_path:
+        description: "Đường dẫn file model .keras (vd: artifacts/digits_mlp.keras)"
+        required: true
+        default: "artifacts/digits_mlp.keras"
+        type: string
+      epochs:
+        description: "Số epochs huấn luyện"
+        required: true
+        default: "30"
+        type: string
+      learning_rate:
+        description: "Learning rate (train đầu: 0.001, train tiếp: 0.0001)"
+        required: true
+        default: "0.001"
+        type: string
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy scikit-learn tensorflow
+
+      - name: Run training or continued training
+        run: |
+          if [ "${{ inputs.mode }}" = "train" ]; then
+            python -m src.train_landmarks train \
+              --data "${{ inputs.data_path }}" \
+              --out "${{ inputs.model_path }}" \
+              --epochs "${{ inputs.epochs }}" \
+              --lr "${{ inputs.learning_rate }}"
+          else
+            python -m src.train_landmarks continue \
+              --model "${{ inputs.model_path }}" \
+              --data "${{ inputs.data_path }}" \
+              --epochs "${{ inputs.epochs }}" \
+              --lr "${{ inputs.learning_rate }}"
+          fi
+
+      - name: Upload trained model and label map
+        uses: actions/upload-artifact@v4
+        with:
+          name: landmark-model-${{ github.run_id }}
+          path: |
+            ${{ inputs.model_path }}
+            **/*.labels.json
