@@ -149,6 +149,15 @@ def train_initial_model(
         validation_data=validation_data,
         verbose=0,
     )
+    out_path = Path(output_model_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    model.save(out_path)
+
+    label_map_path = out_path.with_suffix(".labels.json")
+    with label_map_path.open("w", encoding="utf-8") as f:
+        json.dump(label_map, f, ensure_ascii=False, indent=2)
+
+    return model, label_map, {k: [float(v) for v in vals] for k, vals in history.history.items()}
 
 def continue_training_model(
     model_path: str | Path,
