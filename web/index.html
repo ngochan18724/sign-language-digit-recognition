@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
   <title>Hand Landmark Sign Recognition</title>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
@@ -81,18 +82,9 @@
       min-width: 64px;
       text-align: center;
     }
-    .pred-meta {
-      flex: 1;
-    }
-    .pred-label {
-      font-size: 16px;
-      font-weight: 600;
-    }
-    .pred-conf {
-      font-size: 13px;
-      color: var(--muted);
-      margin-top: 4px;
-    }
+    .pred-meta { flex: 1; }
+    .pred-label { font-size: 16px; font-weight: 600; }
+    .pred-conf { font-size: 13px; color: var(--muted); margin-top: 4px; }
     .controls {
       display: flex;
       flex-wrap: wrap;
@@ -120,10 +112,7 @@
       font-weight: 700;
       border-color: transparent;
     }
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
     .status {
       margin-top: 12px;
       font-size: 13px;
@@ -147,11 +136,7 @@
       text-align: center;
       font-size: 13px;
     }
-    .count-item strong {
-      display: block;
-      font-size: 16px;
-      margin-top: 2px;
-    }
+    .count-item strong { display: block; font-size: 16px; margin-top: 2px; }
     .probs-list {
       margin-top: 12px;
       display: grid;
@@ -171,7 +156,7 @@
   <div class="container">
     <div class="card">
       <div class="stage">
-        <video id="video" playsinline></video>
+        <video id="video" playsinline muted></video>
         <canvas id="canvas"></canvas>
       </div>
 
@@ -184,12 +169,13 @@
       </div>
 
       <div class="controls">
-        <button id="btnStart" class="primary">Bật Webcam</button>
-        <button id="btnReloadModel">Tải lại Model</button>
+        <button id="btnStart" type="button" class="primary">Bật Webcam</button>
+        <button id="btnReloadModel" type="button">Tải lại Model</button>
       </div>
 
       <div id="statusBox" class="status">
         Model TF.js: <span id="modelStatus" class="badge-warn">Chưa tải</span>
+        <div id="debugMsg" style="margin-top: 4px;"></div>
       </div>
     </div>
 
@@ -210,9 +196,9 @@
           <option value="8">8</option>
           <option value="9">9</option>
         </select>
-        <button id="btnRecord" class="primary">Bắt đầu ghi mẫu</button>
-        <button id="btnDownload">Tải JSON (<span id="totalSamples">0</span>)</button>
-        <button id="btnClear">Xóa mẫu</button>
+        <button id="btnRecord" type="button" class="primary">Bắt đầu ghi mẫu</button>
+        <button id="btnDownload" type="button">Tải JSON (<span id="totalSamples">0</span>)</button>
+        <button id="btnClear" type="button">Xóa mẫu</button>
       </div>
 
       <div id="countsGrid" class="counts"></div>
@@ -222,40 +208,121 @@
     </div>
   </div>
 
-  <script type="module">
-    const MODEL_URL = "./model/model.json";
-    const LABELS_URL = "./model/labels.json";
-    const CONFIDENCE_THRESHOLD = 0.65;
-    const SMOOTH_WINDOW = 6;
+  <script>
+    window.addEventListener("DOMContentLoaded", function () {
+      var MODEL_URL = "./model/model.json";
+      var LABELS_URL = "./model/labels.json";
+      var CONFIDENCE_THRESHOLD = 0.65;
+      var SMOOTH_WINDOW = 6;
+      var DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
-    const videoEl = document.getElementById("video");
-    const canvasEl = document.getElementById("canvas");
-    const ctx = canvasEl.getContext("2d");
+      var videoEl = document.getElementById("video");
+      var canvasEl = document.getElementById("canvas");
+      var ctx = canvasEl.getContext("2d");
 
-    const predDigitEl = document.getElementById("predDigit");
-    const predTextEl = document.getElementById("predText");
-    const predConfEl = document.getElementById("predConf");
-    const modelStatusEl = document.getElementById("modelStatus");
+      var predDigitEl = document.getElementById("predDigit");
+      var predTextEl = document.getElementById("predText");
+      var predConfEl = document.getElementById("predConf");
+      var modelStatusEl = document.getElementById("modelStatus");
+      var debugMsgEl = document.getElementById("debugMsg");
 
-    const btnStart = document.getElementById("btnStart");
-    const btnReloadModel = document.getElementById("btnReloadModel");
-    const labelSelect = document.getElementById("labelSelect");
-    const btnRecord = document.getElementById("btnRecord");
-    const btnDownload = document.getElementById("btnDownload");
-    const btnClear = document.getElementById("btnClear");
-    const totalSamplesEl = document.getElementById("totalSamples");
-    const countsGridEl = document.getElementById("countsGrid");
-    const probsListEl = document.getElementById("probsList");
+      var btnStart = document.getElementById("btnStart");
+      var btnReloadModel = document.getElementById("btnReloadModel");
+      var labelSelect = document.getElementById("labelSelect");
+      var btnRecord = document.getElementById("btnRecord");
+      var btnDownload = document.getElementById("btnDownload");
+      var btnClear = document.getElementById("btnClear");
+      var totalSamplesEl = document.getElementById("totalSamples");
+      var countsGridEl = document.getElementById("countsGrid");
+      var probsListEl = document.getElementById("probsList");
 
-    let classifierModel = null;
-    let idToLabel = {};
-    let isRecording = false;
-    let recordedSamples = [];
-    const recentPredictions = [];
-    let cameraInstance = null;
+      var classifierModel = null;
+      var idToLabel = {};
+      var isRecording = false;
+      var recordedSamples = [];
+      var recentPredictions = [];
+      var cameraStarted = false;
+      var handsInstance = null;
+      var rafId = null;
 
-    const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+      function setDebug(msg) {
+        if (debugMsgEl) debugMsgEl.textContent = msg || "";
+      }
 
-    function renderCounts() {
-      const counts = Object.fromEntries(DIGITS.map((d) => [d, 0]));
-      for
+      function renderCounts() {
+        var counts = {};
+        for (var i = 0; i < DIGITS.length; i++) counts[DIGITS[i]] = 0;
+        for (var j = 0; j < recordedSamples.length; j++) {
+          var key = String(recordedSamples[j].label);
+          counts[key] = (counts[key] || 0) + 1;
+        }
+        countsGridEl.innerHTML = DIGITS.map(function (d) {
+          return '<div class="count-item">Nhãn ' + d + "<strong>" + (counts[d] || 0) + "</strong></div>";
+        }).join("");
+        totalSamplesEl.textContent = String(recordedSamples.length);
+      }
+
+      function renderProbabilities(items) {
+        if (!items || !items.length) {
+          probsListEl.innerHTML = '<div style="color: var(--muted);">Chưa có dữ liệu suy luận</div>';
+          return;
+        }
+        probsListEl.innerHTML = items.map(function (it) {
+          return (
+            '<div class="prob-row">' +
+            "<span>Nhãn <strong>" + it.label + "</strong></span>" +
+            "<span>" + (it.prob * 100).toFixed(1) + "%</span>" +
+            "</div>"
+          );
+        }).join("");
+      }
+
+      function normalizeLandmarks21(landmarks) {
+        if (!landmarks || landmarks.length !== 21) return null;
+        var wrist = landmarks[0];
+        var midMcp = landmarks[9];
+        var dx = midMcp.x - wrist.x;
+        var dy = midMcp.y - wrist.y;
+        var dz = (midMcp.z || 0) - (wrist.z || 0);
+        var scale = Math.hypot(dx, dy, dz);
+        var safeScale = scale > 1e-6 ? scale : 1.0;
+
+        var vec = [];
+        for (var i = 0; i < 21; i++) {
+          var pt = landmarks[i];
+          vec.push((pt.x - wrist.x) / safeScale);
+          vec.push((pt.y - wrist.y) / safeScale);
+          vec.push(((pt.z || 0) - (wrist.z || 0)) / safeScale);
+        }
+        return vec;
+      }
+
+      async function loadClassifierModel() {
+        modelStatusEl.className = "badge-warn";
+        modelStatusEl.textContent = "Đang tải...";
+        try {
+          idToLabel = {};
+          for (var i = 0; i < DIGITS.length; i++) idToLabel[i] = DIGITS[i];
+
+          try {
+            var labelRes = await fetch(LABELS_URL, { cache: "no-store" });
+            if (labelRes.ok) {
+              var parsed = await labelRes.json();
+              if (Array.isArray(parsed)) {
+                idToLabel = {};
+                for (var idx = 0; idx < parsed.length; idx++) idToLabel[idx] = String(parsed[idx]);
+              } else if (parsed && typeof parsed === "object") {
+                idToLabel = {};
+                Object.keys(parsed).forEach(function (k) {
+                  idToLabel[Number(parsed[k])] = String(k);
+                });
+              }
+            }
+          } catch (_) {}
+
+          if (typeof window.tf === "undefined" || typeof window.tf.loadLayersModel !== "function") {
+            throw new Error("TF.js chưa tải xong");
+          }
+
+          if (classifierModel) {
+            classifier
