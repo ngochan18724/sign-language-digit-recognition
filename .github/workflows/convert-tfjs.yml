@@ -7,6 +7,10 @@ on:
         description: "Đường dẫn file .h5 hoặc .keras trong repo"
         required: true
         default: "models/mymodel.h5"
+      out_dir:
+        description: "Thư mục xuất model TF.js"
+        required: true
+        default: "web/model"
 
 permissions:
   contents: write
@@ -32,16 +36,37 @@ jobs:
 
       - name: Convert model to TensorFlow.js
         run: |
-          mkdir -p web/model
-          tensorflowjs_converter --input_format=keras "${{ github.event.inputs.model_path }}" web/model/
-          ls -lh web/model/
+          MODEL_PATH="${{ inputs.model_path }}"
+          OUT_DIR="${{ inputs.out_dir }}"
 
-      - name: Commit converted model to web/model
+          if [ ! -f "$MODEL_PATH" ]; then
+            echo "Không tìm thấy file model tại: $MODEL_PATH"
+            exit 1
+          fi
+
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+          tensorflowjs_converter --input_format=keras "$MODEL_PATH" "$OUT_DIR"
+
+          # Nếu có file labels đi kèm model thì copy vào thư mục output
+          LABEL_SIDE_CAR="${MODEL_PATH%.*}.labels.json"
+          if [ -f "$LABEL_SIDE_CAR" ]; then
+            cp "$LABEL_SIDE_CAR" "$OUT_DIR/labels.json"
+          elif [ -f "web/model/labels.json" ] && [ "$OUT_DIR" != "web/model" ]; then
+            cp "web/model/labels.json" "$OUT_DIR/labels.json"
+          fi
+
+          ls -lh "$OUT_DIR/"
+
+      - name: Commit converted model
         run: |
+          OUT_DIR="${{ inputs.out_dir }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet; then
-            git add web/model
-            git commit -m "chore: convert model to TensorFlow.js"
+          git add -A "$OUT_DIR"
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: convert model to TensorFlow.js in ${OUT_DIR}"
             git push
+          else
+            echo "Không có thay đổi mới để commit."
           fi
