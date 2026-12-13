@@ -32,7 +32,8 @@
                 "className": "GlorotUniform", "config": {"seed": null}
               },
               "biasInitializer": {
-                "className": "Zeros"
+                "className": "Zeros",
+                "config": {}
               },
               "name": "dense_0",
               "batchInputShape": [
@@ -70,7 +71,8 @@
                 "className": "GlorotUniform", "config": {"seed": null}
               },
               "biasInitializer": {
-                "className": "Zeros"
+                "className": "Zeros",
+                "config": {}
               },
               "name": "dense_1"
             }
