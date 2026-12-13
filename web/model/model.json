@@ -29,7 +29,10 @@
               "activation": "relu",
               "useBias": true,
               "kernelInitializer": {
-                "className": "GlorotUniform", "config": {"seed": null}
+                "className": "GlorotUniform",
+                "config": {
+                  "seed": null
+                }
               },
               "biasInitializer": {
                 "className": "Zeros",
@@ -68,7 +71,10 @@
               "activation": "relu",
               "useBias": true,
               "kernelInitializer": {
-                "className": "GlorotUniform", "config": {"seed": null}
+                "className": "GlorotUniform",
+                "config": {
+                  "seed": null
+                }
               },
               "biasInitializer": {
                 "className": "Zeros",
@@ -102,7 +108,10 @@
               "activation": "softmax",
               "useBias": true,
               "kernelInitializer": {
-                "className": "GlorotUniform", "config": {"seed": null}
+                "className": "GlorotUniform",
+                "config": {
+                  "seed": null
+                }
               },
               "biasInitializer": {
                 "className": "Zeros",
