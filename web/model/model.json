@@ -67,7 +67,7 @@
               "activation": "relu",
               "useBias": true,
               "kernelInitializer": {
-                "className": "GlorotUniform"
+                "className": "GlorotUniform", "config": {"seed": null}
               },
               "biasInitializer": {
                 "className": "Zeros"
@@ -100,7 +100,7 @@
               "activation": "softmax",
               "useBias": true,
               "kernelInitializer": {
-                "className": "GlorotUniform"
+                "className": "GlorotUniform", "config": {"seed": null}
               },
               "biasInitializer": {
                 "className": "Zeros"
