@@ -46,10 +46,14 @@ def load_landmark_dataset(
     raw_labels: list[str] = []
 
     for idx, item in enumerate(raw_samples):
-        if not isinstance(item, dict) or "label" not in item or "features" not in item:
+        if not isinstance(item, dict) or "label" not in item:
             raise ValueError(f"Invalid sample format at index {idx}.")
 
-        feat = np.asarray(item["features"], dtype=np.float32)
+        raw_vec = item.get("landmarks") if "landmarks" in item else item.get("features")
+        if raw_vec is None:
+            raise ValueError(f"Invalid sample format at index {idx}.")
+
+        feat = np.asarray(raw_vec, dtype=np.float32)
         if feat.ndim != 1 or feat.shape[0] not in expected_dims:
             raise ValueError(
                 f"Sample {idx} has invalid feature shape {feat.shape}; "
