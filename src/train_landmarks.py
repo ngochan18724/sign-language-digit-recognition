@@ -34,9 +34,12 @@ def load_landmark_dataset(
     with path.open("r", encoding="utf-8") as f:
         payload: dict[str, Any] = json.load(f)
 
-    raw_samples = payload.get("samples")
-    if not isinstance(raw_samples, list) or len(raw_samples) == 0:
-        raise ValueError(f"No valid 'samples' found in {path}.")
+   if isinstance(payload, list):
+        raw_samples = payload
+   elif isinstance(payload, dict):
+        raw_samples = payload.get("samples", [])
+   else:
+        raise ValueError(f"Unsupported dataset format: {type(payload).__name__}")
 
     expected_dims = {NUM_HAND_LANDMARKS * 2, NUM_HAND_LANDMARKS * 3}
     x_list: list[np.ndarray] = []
