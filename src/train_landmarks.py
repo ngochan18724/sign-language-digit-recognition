@@ -39,7 +39,7 @@ def load_landmark_dataset(
     elif isinstance(payload, dict):
         raw_samples = payload.get("samples", [])
     else:
-        raise ValueError(f"Unsupported dataset format: {type(payload).__name__}")
+        raise TypeError(f"Unsupported dataset format: {type(payload).__name__}")
 
     expected_dims = {NUM_HAND_LANDMARKS * 2, NUM_HAND_LANDMARKS * 3}
     x_list: list[np.ndarray] = []
