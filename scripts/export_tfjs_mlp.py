@@ -62,8 +62,8 @@ def export_mlp_to_tfjs(keras_path: Path, out_dir: Path) -> None:
                 "units": int(cfg["units"]),
                 "activation": act,
                 "useBias": bool(cfg.get("use_bias", True)),
-                "kernelInitializer": {"className": "GlorotUniform"},
-                "biasInitializer": {"className": "Zeros"},
+                "kernelInitializer": {"className": "GlorotUniform", "config": {"seed": None}},
+                "biasInitializer": {"className": "Zeros", "config": {}},
                 "name": cfg.get("name", f"dense_{idx}"),
             }
             if idx == 1 and layers_cfg and layers_cfg[0]["className"] == "InputLayer":
