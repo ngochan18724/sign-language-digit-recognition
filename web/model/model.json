@@ -105,7 +105,8 @@
                 "className": "GlorotUniform", "config": {"seed": null}
               },
               "biasInitializer": {
-                "className": "Zeros"
+                "className": "Zeros",
+                "config": {}
               },
               "name": "gesture_probs"
             }
