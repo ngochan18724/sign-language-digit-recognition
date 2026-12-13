@@ -32,13 +32,13 @@ def load_landmark_dataset(
         raise FileNotFoundError(f"Dataset file not found: {path}")
 
     with path.open("r", encoding="utf-8") as f:
-        payload: dict[str, Any] = json.load(f)
+        payload: Any = json.load(f)
 
-   if isinstance(payload, list):
+    if isinstance(payload, list):
         raw_samples = payload
-   elif isinstance(payload, dict):
+    elif isinstance(payload, dict):
         raw_samples = payload.get("samples", [])
-   else:
+    else:
         raise ValueError(f"Unsupported dataset format: {type(payload).__name__}")
 
     expected_dims = {NUM_HAND_LANDMARKS * 2, NUM_HAND_LANDMARKS * 3}
