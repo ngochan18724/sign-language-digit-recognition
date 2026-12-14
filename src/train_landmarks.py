@@ -257,25 +257,62 @@ def _parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = _parse_args()
-    cfg = TwoStageTrainingConfig()
+    x_data, y_indices, label_map = load_landmark_dataset(args.data)
 
-    x_data, y_indices, label_map = load_landmark_dataset(args.dataset)
-    specialists = train_specialist_groups(x_data, y_indices, label_map, cfg)
-    model, histories = train_two_stage_and_finetune(
-        x_data,
-        y_indices,
-        label_map,
-        specialists,
-        cfg,
-    )
+    if args.command == "train":
+        cfg = TwoStageTrainingConfig(
+            epochs_group=max(10, args.epochs // 2),
+            epochs_joint=args.epochs,
+            epochs_finetune=max(10, args.epochs // 2),
+            batch_size=args.batch_size,
+            lr_group=args.lr,
+            lr_joint=args.lr,
+            lr_finetune=min(args.lr * 0.2, 2e-4),
+        )
+        specialists = train_specialist_groups(x_data, y_indices, label_map, cfg)
+        model, histories = train_two_stage_and_finetune(
+            x_data,
+            y_indices,
+            label_map,
+            specialists,
+            cfg,
+        )
+        out_path = Path(args.out)
 
-    model.save(args.output)
-    final_joint_acc = histories["joint"].history["accuracy"][-1]
-    final_ft_acc = histories["finetune"].history["accuracy"][-1]
-    print(
-        f"Saved model to {args.output} | "
-        f"joint_acc={final_joint_acc:.4f} | finetune_acc={final_ft_acc:.4f}"
-    )
+    elif args.command == "continue":
+        model = keras.models.load_model(args.model)
+        class_weights = _compute_class_weights(
+            y_indices=y_indices,
+            label_map=label_map,
+            confused_labels={lbl for grp in CONFUSED_GROUPS for lbl in grp},
+            boost=1.5,
+        )
+        model.compile(
+            optimizer=keras.optimizers.Adam(learning_rate=args.lr),
+            loss="sparse_categorical_crossentropy",
+            metrics=["accuracy"],
+        )
+        ft_hist = model.fit(
+            x_data,
+            y_indices,
+            batch_size=args.batch_size,
+            epochs=args.epochs,
+            class_weight=class_weights,
+            shuffle=True,
+            verbose=0,
+        )
+        histories = {"finetune": ft_hist}
+        out_path = Path(args.out) if args.out else Path(args.model)
+
+    else:
+        raise ValueError(f"Unsupported command: {args.command}")
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    model.save(out_path)
+
+    last_stage = histories.get("finetune") or next(iter(histories.values()))
+    final_acc = last_stage.history.get("accuracy", [0.0])[-1]
+    print(f"Saved model to {out_path} | final_acc={final_acc:.4f}")
 
 
 CONFUSED_GROUPS: tuple[tuple[str, ...], ...] = (
