@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sign Language Digit Recognition &amp; Collector</title>
+  <title>Sign Language Digit — Sentence Builder &amp; Collector</title>
   <style>
     body { font-family: system-ui, sans-serif; margin: 20px; line-height: 1.45; color: #1a1a1a; }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
@@ -17,22 +17,34 @@
       transform: scaleX(-1);
     }
     canvas.mirror { pointer-events: none; }
-    .predict-box {
+    .panel {
       border: 1px solid #d0d7de;
       border-radius: 8px;
       padding: 12px 16px;
       margin: 12px 0;
-      max-width: 540px;
+      max-width: 620px;
       background: #f8fafc;
     }
-    .pred-digit { font-size: 32px; font-weight: 700; color: #0f4c81; }
-    .counts { display: grid; grid-template-columns: repeat(5, minmax(90px, 1fr)); gap: 8px; max-width: 540px; margin: 12px 0; }
+    .pred-digit { font-size: 32px; font-weight: 700; color: #0f4c81; min-width: 48px; }
+    .sentence-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 22px;
+      letter-spacing: 2px;
+      padding: 10px 12px;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      min-height: 44px;
+      margin: 8px 0;
+      word-break: break-all;
+    }
+    .counts { display: grid; grid-template-columns: repeat(4, minmax(95px, 1fr)); gap: 8px; max-width: 620px; margin: 12px 0; }
     .digit-card { border: 1px solid #ccc; border-radius: 6px; padding: 8px; font-size: 14px; background: #fff; }
     button { padding: 6px 12px; cursor: pointer; }
   </style>
 </head>
 <body>
-  <h2>Sign Language Digit — Test &amp; Data Collector</h2>
+  <h2>Sign Language Digit — Sentence Builder &amp; Data Collector</h2>
 
   <div class="row">
     <button id="btn-webcam" type="button">Bật Webcam</button>
@@ -46,7 +58,7 @@
     </label>
     <label>
       Nhãn đang thu:
-      <select id="sel-digit">
+      <select id="sel-label">
         <option value="0">0</option>
         <option value="1">1</option>
         <option value="2">2</option>
@@ -57,9 +69,26 @@
         <option value="7">7</option>
         <option value="8">8</option>
         <option value="9">9</option>
+        <option value="none">none (không phải số)</option>
       </select>
     </label>
     <button id="btn-load-model" type="button">Nạp TF.js Model</button>
+  </div>
+
+  <div class="row">
+    <label>
+      Ngưỡng tự tin (Confidence):
+      <input id="rng-conf" type="range" min="0.50" max="0.99" step="0.01" value="0.80" />
+      <strong id="lbl-conf">0.80</strong>
+    </label>
+    <label>
+      Số frame ổn định:
+      <select id="sel-stable">
+        <option value="3">3</option>
+        <option value="5" selected>5</option>
+        <option value="8">8</option>
+      </select>
+    </label>
   </div>
 
   <div class="stage">
@@ -67,12 +96,23 @@
     <canvas id="skeleton-canvas" class="mirror"></canvas>
   </div>
 
-  <div class="predict-box">
-    <div>Kết quả nhận diện trực tiếp:</div>
-    <div class="row" style="margin: 6px 0 0 0;">
+  <div class="panel">
+    <div>Nhận diện hiện tại (đã lọc ngưỡng &amp; nhãn <code>none</code>):</div>
+    <div class="row" style="margin: 6px 0;">
       <span id="pred-label" class="pred-digit">--</span>
       <span id="pred-conf">Độ tin cậy: --%</span>
+      <span id="pred-raw" style="font-size: 13px; color: #64748b;">(Raw: --)</span>
     </div>
+
+    <div style="margin-top: 10px;">Chuỗi số đang ghép (Live Sentence):</div>
+    <div id="sentence-output" class="sentence-box"></div>
+    <div class="row" style="margin-bottom: 4px;">
+      <button id="btn-space" type="button">Thêm dấu cách</button>
+      <button id="btn-backspace" type="button">Xóa 1 ký tự</button>
+      <button id="btn-clear-sentence" type="button">Xóa chuỗi</button>
+      <button id="btn-copy-sentence" type="button">Copy chuỗi</button>
+    </div>
+
     <div id="mp-status" style="font-size: 13px; color: #555;">MediaPipe: Đang khởi tạo...</div>
     <div id="model-status" style="font-size: 13px; color: #555;">Model: Chưa nạp</div>
   </div>
@@ -80,22 +120,22 @@
   <div class="row">
     <button id="btn-record-one" type="button" disabled>Ghi 1 mẫu</button>
     <button id="btn-undo-last" type="button" disabled>Xóa mẫu vừa ghi</button>
-    <button id="btn-delete-digit-last" type="button" disabled>Xóa mẫu cuối của số này</button>
-    <button id="btn-clear-digit" type="button" disabled>Xóa toàn bộ số này</button>
+    <button id="btn-delete-digit-last" type="button" disabled>Xóa mẫu cuối của nhãn này</button>
+    <button id="btn-clear-digit" type="button" disabled>Xóa toàn bộ nhãn này</button>
     <button id="btn-download" type="button" disabled>Tải JSON</button>
   </div>
 
   <div id="status">Webcam: OFF | Auto-record: OFF | Tổng mẫu: 0</div>
-  <div id="digit-counts" class="counts"></div>
+  <div id="label-counts" class="counts"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
   <script type="module">
     import { FilesetResolver, HandLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 
-    const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-    const MODEL_CANDIDATES = ["./tfjs_model/model.json", "../tfjs_model/model.json", "./model/model.json"];
+    const DEFAULT_LABELS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "none"];
+    const MODEL_CANDIDATES = ["./model/model.json", "./tfjs_model/model.json", "../tfjs_model/model.json"];
     const AUTO_RECORD_MS = 120;
-    const MIN_FRAME_INTERVAL_MS = 32; // ~30 FPS cap for smooth capture
+    const MIN_FRAME_INTERVAL_MS = 32;
     const HAND_CONNECTIONS = [
       [0, 1], [1, 2], [2, 3], [3, 4],
       [0, 5], [5, 6], [6, 7], [7, 8],
@@ -108,13 +148,18 @@
     const btnWebcam = document.getElementById("btn-webcam");
     const chkAutoRecord = document.getElementById("chk-autorecord");
     const chkMirrorAug = document.getElementById("chk-mirror-aug");
-    const selDigit = document.getElementById("sel-digit");
+    const selLabel = document.getElementById("sel-label");
     const btnLoadModel = document.getElementById("btn-load-model");
+    const rngConf = document.getElementById("rng-conf");
+    const lblConf = document.getElementById("lbl-conf");
+    const selStable = document.getElementById("sel-stable");
     const videoEl = document.getElementById("webcam-video");
     const canvasEl = document.getElementById("skeleton-canvas");
     const ctx = canvasEl.getContext("2d");
     const predLabelEl = document.getElementById("pred-label");
     const predConfEl = document.getElementById("pred-conf");
+    const predRawEl = document.getElementById("pred-raw");
+    const sentenceOutputEl = document.getElementById("sentence-output");
     const mpStatusEl = document.getElementById("mp-status");
     const modelStatusEl = document.getElementById("model-status");
     const btnRecordOne = document.getElementById("btn-record-one");
@@ -123,17 +168,19 @@
     const btnClearDigit = document.getElementById("btn-clear-digit");
     const btnDownload = document.getElementById("btn-download");
     const statusEl = document.getElementById("status");
-    const countsEl = document.getElementById("digit-counts");
+    const countsEl = document.getElementById("label-counts");
 
-    const digitCountNodes = {};
-    countsEl.innerHTML = DIGITS.map((d) => {
-      const spanId = `cnt-digit-${d}`;
-      return `<div class="digit-card"><strong>Số ${d}</strong>: <span id="${spanId}">0</span></div>`;
+    const labelCountNodes = {};
+    countsEl.innerHTML = DEFAULT_LABELS.map((lbl) => {
+      const id = `cnt-lbl-${lbl}`;
+      const title = lbl === "none" ? "none (khác)" : `Số ${lbl}`;
+      return `<div class="digit-card"><strong>${title}</strong>: <span id="${id}">0</span></div>`;
     }).join("");
-    for (const d of DIGITS) {
-      digitCountNodes[d] = document.getElementById(`cnt-digit-${d}`);
+    for (const lbl of DEFAULT_LABELS) {
+      labelCountNodes[lbl] = document.getElementById(`cnt-lbl-${lbl}`);
     }
 
+    let activeLabels = DEFAULT_LABELS.slice();
     let handLandmarker = null;
     let mediaStream = null;
     let isWebcamOn = false;
@@ -144,8 +191,48 @@
     let lastProcessTime = 0;
     let tfModel = null;
     let latestLandmarks = null;
-    let samples = []; // { id, label, landmarks, batchCount }
+    let samples = [];
     let sampleSeq = 1;
+
+    // Sentence builder & stability state
+    let sentenceChars = [];
+    let candidateToken = null;
+    let candidateStreak = 0;
+    let committedForHold = false;
+
+    function resetSentenceTracker() {
+      candidateToken = null;
+      candidateStreak = 0;
+      committedForHold = false;
+    }
+
+    function renderSentence() {
+      sentenceOutputEl.textContent = sentenceChars.join("");
+    }
+
+    function updateSentenceFromPrediction(filteredToken) {
+      const requiredFrames = Number(selStable.value) || 5;
+
+      // Reset hold state whenever hand leaves a digit (e.g. goes to "none" or "--")
+      if (!filteredToken || filteredToken === "none") {
+        resetSentenceTracker();
+        return;
+      }
+
+      if (filteredToken === candidateToken) {
+        candidateStreak += 1;
+      } else {
+        candidateToken = filteredToken;
+        candidateStreak = 1;
+        committedForHold = false;
+      }
+
+      if (candidateStreak >= requiredFrames && !committedForHold) {
+        sentenceChars.push(filteredToken);
+        committedForHold = true;
+        renderSentence();
+      }
+    }
 
     async function initHandLandmarker() {
       try {
@@ -217,6 +304,22 @@
       }
     }
 
+    async function tryLoadOptionalLabels(modelUrl) {
+      try {
+        const baseDir = modelUrl.slice(0, modelUrl.lastIndexOf("/") + 1);
+        const resp = await fetch(`${baseDir}labels.json`, { cache: "no-store" });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (Array.isArray(data) && data.length > 0) {
+          activeLabels = data.map(String);
+        } else if (data && typeof data === "object") {
+          const entries = Object.entries(data).map(([k, v]) => [Number(k), String(v)]);
+          entries.sort((a, b) => a[0] - b[0]);
+          if (entries.length > 0) activeLabels = entries.map(([, lbl]) => lbl);
+        }
+      } catch (_) {}
+    }
+
     async function loadTfjsModel() {
       if (typeof tf === "undefined") {
         modelStatusEl.textContent = "Model: Không tìm thấy thư viện tfjs";
@@ -225,11 +328,17 @@
       for (const url of MODEL_CANDIDATES) {
         try {
           tfModel = await tf.loadLayersModel(url);
-          modelStatusEl.textContent = `Model: Đã nạp từ ${url}`;
+          activeLabels = DEFAULT_LABELS.slice();
+          await tryLoadOptionalLabels(url);
+          const outDim = tfModel.outputs?.[0]?.shape?.slice(-1)?.[0];
+          if (typeof outDim === "number" && outDim > 0 && outDim !== activeLabels.length) {
+            activeLabels = Array.from({ length: outDim }, (_, i) => DEFAULT_LABELS[i] ?? String(i));
+          }
+          modelStatusEl.textContent = `Model: Đã nạp từ ${url} (${activeLabels.length} lớp)`;
           return;
         } catch (_) {}
       }
-      modelStatusEl.textContent = "Model: Không tìm thấy model.json (sửa MODEL_CANDIDATES cho đúng đường dẫn)";
+      modelStatusEl.textContent = "Model: Không tìm thấy model.json (kiểm tra lại đường dẫn)";
     }
 
     function predictCurrentLandmarks() {
@@ -237,20 +346,37 @@
         if (!tfModel || !latestLandmarks || latestLandmarks.length !== 63) {
           predLabelEl.textContent = "--";
           predConfEl.textContent = "Độ tin cậy: --%";
+          predRawEl.textContent = "(Raw: --)";
+          resetSentenceTracker();
         }
         return;
       }
+
       const probs = tf.tidy(() => {
         const input = tf.tensor2d([latestLandmarks], [1, 63], "float32");
         const out = tfModel.predict(input);
         return Array.from(out.dataSync());
       });
+
       let bestIdx = 0;
       for (let i = 1; i < probs.length; i++) {
         if (probs[i] > probs[bestIdx]) bestIdx = i;
       }
-      predLabelEl.textContent = DIGITS[bestIdx] ?? String(bestIdx);
-      predConfEl.textContent = `Độ tin cậy: ${(probs[bestIdx] * 100).toFixed(1)}%`;
+
+      const rawLabel = activeLabels[bestIdx] ?? String(bestIdx);
+      const maxProb = probs[bestIdx] ?? 0;
+      const threshold = Number(rngConf.value) || 0.8;
+
+      predRawEl.textContent = `(Raw: ${rawLabel})`;
+      predConfEl.textContent = `Độ tin cậy: ${(maxProb * 100).toFixed(1)}%`;
+
+      if (maxProb < threshold || rawLabel === "none") {
+        predLabelEl.textContent = "none";
+        updateSentenceFromPrediction("none");
+      } else {
+        predLabelEl.textContent = rawLabel;
+        updateSentenceFromPrediction(rawLabel);
+      }
     }
 
     function loopFrame(now) {
@@ -274,6 +400,7 @@
           } else {
             ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
             latestLandmarks = null;
+            resetSentenceTracker();
             mpStatusEl.textContent = "MediaPipe: Đang bật cam — hãy giơ tay vào khung hình";
           }
           predictCurrentLandmarks();
@@ -300,7 +427,7 @@
             return;
           }
           if (latestLandmarks && latestLandmarks.length === 63) {
-            recordSample(selDigit.value, latestLandmarks);
+            recordSample(selLabel.value, latestLandmarks);
           }
         }, AUTO_RECORD_MS);
       }
@@ -317,6 +444,7 @@
       await videoEl.play();
       lastVideoTime = -1;
       lastProcessTime = 0;
+      resetSentenceTracker();
       isWebcamOn = true;
       btnWebcam.textContent = "Tắt Webcam";
       btnRecordOne.disabled = false;
@@ -330,6 +458,7 @@
       isWebcamOn = false;
       latestLandmarks = null;
       lastVideoTime = -1;
+      resetSentenceTracker();
 
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
@@ -353,6 +482,7 @@
 
       predLabelEl.textContent = "--";
       predConfEl.textContent = "Độ tin cậy: --%";
+      predRawEl.textContent = "(Raw: --)";
       mpStatusEl.textContent = "MediaPipe: Đã tắt webcam";
       btnWebcam.textContent = "Bật Webcam";
       btnRecordOne.disabled = true;
@@ -406,7 +536,7 @@
       renderUI();
     }
 
-    function deleteLastOfDigit(label) {
+    function deleteLastOfLabel(label) {
       const target = String(label);
       for (let i = samples.length - 1; i >= 0; i--) {
         if (samples[i].label === target) {
@@ -418,7 +548,7 @@
       }
     }
 
-    function clearDigit(label) {
+    function clearLabel(label) {
       const target = String(label);
       samples = samples.filter((s) => s.label !== target);
       renderUI();
@@ -436,42 +566,72 @@
     }
 
     function renderUI() {
-      const activeDigit = selDigit.value;
-      const digitCountMap = Object.fromEntries(DIGITS.map((d) => [d, 0]));
+      const activeLbl = selLabel.value;
+      const countMap = Object.fromEntries(DEFAULT_LABELS.map((l) => [l, 0]));
       for (const s of samples) {
-        if (s.label in digitCountMap) {
-          digitCountMap[s.label] += 1;
+        if (s.label in countMap) {
+          countMap[s.label] += 1;
         }
       }
-      for (const d of DIGITS) {
-        digitCountNodes[d].textContent = String(digitCountMap[d]);
+      for (const l of DEFAULT_LABELS) {
+        labelCountNodes[l].textContent = String(countMap[l]);
       }
 
       btnUndoLast.disabled = samples.length === 0;
       btnDownload.disabled = samples.length === 0;
-      btnDeleteDigitLast.disabled = (digitCountMap[activeDigit] || 0) === 0;
-      btnClearDigit.disabled = (digitCountMap[activeDigit] || 0) === 0;
+      btnDeleteDigitLast.disabled = (countMap[activeLbl] || 0) === 0;
+      btnClearDigit.disabled = (countMap[activeLbl] || 0) === 0;
 
       const camState = isWebcamOn ? "ON" : "OFF";
       const arState = autoRecordEnabled ? "ON" : "OFF";
       statusEl.textContent = `Webcam: ${camState} | Auto-record: ${arState} | Tổng mẫu: ${samples.length}`;
     }
 
+    rngConf.addEventListener("input", () => {
+      lblConf.textContent = Number(rngConf.value).toFixed(2);
+    });
     btnWebcam.addEventListener("click", toggleWebcam);
     chkAutoRecord.addEventListener("change", (e) => setAutoRecord(e.target.checked));
-    selDigit.addEventListener("change", renderUI);
+    selLabel.addEventListener("change", renderUI);
     btnLoadModel.addEventListener("click", loadTfjsModel);
     btnRecordOne.addEventListener("click", () => {
       if (latestLandmarks && latestLandmarks.length === 63) {
-        recordSample(selDigit.value, latestLandmarks);
+        recordSample(selLabel.value, latestLandmarks);
       }
     });
     btnUndoLast.addEventListener("click", undoLastSample);
-    btnDeleteDigitLast.addEventListener("click", () => deleteLastOfDigit(selDigit.value));
-    btnClearDigit.addEventListener("click", () => clearDigit(selDigit.value));
+    btnDeleteDigitLast.addEventListener("click", () => deleteLastOfLabel(selLabel.value));
+    btnClearDigit.addEventListener("click", () => clearLabel(selLabel.value));
     btnDownload.addEventListener("click", downloadDataset);
 
+    btnSpace = document.getElementById("btn-space");
+    btnBackspace = document.getElementById("btn-backspace");
+    btnClearSentence = document.getElementById("btn-clear-sentence");
+    btnCopySentence = document.getElementById("btn-copy-sentence");
+
+    btnSpace.addEventListener("click", () => {
+      sentenceChars.push(" ");
+      renderSentence();
+    });
+    btnBackspace.addEventListener("click", () => {
+      sentenceChars.pop();
+      renderSentence();
+    });
+    btnClearSentence.addEventListener("click", () => {
+      sentenceChars = [];
+      resetSentenceTracker();
+      renderSentence();
+    });
+    btnCopySentence.addEventListener("click", async () => {
+      const text = sentenceChars.join("");
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (_) {}
+    });
+
     renderUI();
+    renderSentence();
     initHandLandmarker();
   </script>
 </body>
