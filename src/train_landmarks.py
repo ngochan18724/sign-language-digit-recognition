@@ -426,14 +426,20 @@ def train_specialist_groups(
         if len(x_sub) < 4:
             continue
 
-        local_remap = {
-            gid: local_idx for local_idx, gid in enumerate(target_global_ids)
-        }
-        y_local = np.array(
-            [local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32
-        )
+        local_remap = {gid: local_idx for local_idx, gid in enumerate(target_global_ids)}
+        y_local = np.array([local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32)
 
-        x_aug = np.vstack([x_sub, _augment_landmarks(x_sub, rng, cfg.jitter_std)])
+        x_aug = np.vstack(
+            [
+                x_sub,
+                _augment_landmarks(
+                    x_sub,
+                    rng,
+                    jitter_std=cfg.jitter_std,
+                    mirror_prob=cfg.mirror_prob,
+                ),
+            ]
+        )
         y_aug = np.concatenate([y_local, y_local])
 
         model = _build_mlp(
@@ -473,20 +479,15 @@ def train_two_stage_and_finetune(
     input_dim = int(x_data.shape[1])
     confused_labels = {lbl for grp in CONFUSED_GROUPS for lbl in grp}
 
-    model = _build_mlp(
-        input_dim=input_dim, num_classes=num_classes, hidden_units=(128, 64)
-    )
+    model = _build_mlp(input_dim=input_dim, num_classes=num_classes, hidden_units=(128, 64))
 
-    # Transfer shared hidden Dense weights from the first specialist if shapes match
     if specialist_models:
         first_spec = next(iter(specialist_models.values()))
         for layer_name in ("dense_0", "dense_1"):
             src_layer = first_spec.get_layer(layer_name)
             dst_layer = model.get_layer(layer_name)
             src_w, dst_w = src_layer.get_weights(), dst_layer.get_weights()
-            if len(src_w) == len(dst_w) and all(
-                a.shape == b.shape for a, b in zip(src_w, dst_w)
-            ):
+            if len(src_w) == len(dst_w) and all(a.shape == b.shape for a, b in zip(src_w, dst_w)):
                 dst_layer.set_weights(src_w)
 
     class_weights = _compute_class_weights(
@@ -511,8 +512,17 @@ def train_two_stage_and_finetune(
         verbose=0,
     )
 
-    # Joint fine-tuning pass on augmented data with lower learning rate
-    x_ft = np.vstack([x_data, _augment_landmarks(x_data, rng, cfg.jitter_std)])
+    x_ft = np.vstack(
+        [
+            x_data,
+            _augment_landmarks(
+                x_data,
+                rng,
+                jitter_std=cfg.jitter_std,
+                mirror_prob=cfg.mirror_prob,
+            ),
+        ]
+    )
     y_ft = np.concatenate([y_indices, y_indices])
     model.compile(
         optimizer=keras.optimizers.Adam(learning_rate=cfg.lr_finetune),
