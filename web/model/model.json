@@ -19,7 +19,7 @@
               ],
               "dtype": "float32",
               "sparse": false,
-              "name": "landmark_features"
+              "name": "input_layer"
             }
           },
           {
@@ -38,7 +38,7 @@
                 "className": "Zeros",
                 "config": {}
               },
-              "name": "dense_0",
+              "name": "dense",
               "batchInputShape": [
                 null,
                 63
@@ -47,21 +47,10 @@
             }
           },
           {
-            "className": "BatchNormalization",
-            "config": {
-              "axis": -1,
-              "momentum": 0.99,
-              "epsilon": 0.001,
-              "center": true,
-              "scale": true,
-              "name": "bn_0"
-            }
-          },
-          {
             "className": "Dropout",
             "config": {
-              "rate": 0.25,
-              "name": "dropout_0"
+              "rate": 0.2,
+              "name": "dropout"
             }
           },
           {
@@ -84,20 +73,9 @@
             }
           },
           {
-            "className": "BatchNormalization",
-            "config": {
-              "axis": -1,
-              "momentum": 0.99,
-              "epsilon": 0.001,
-              "center": true,
-              "scale": true,
-              "name": "bn_1"
-            }
-          },
-          {
             "className": "Dropout",
             "config": {
-              "rate": 0.25,
+              "rate": 0.2,
               "name": "dropout_1"
             }
           },
@@ -117,7 +95,7 @@
                 "className": "Zeros",
                 "config": {}
               },
-              "name": "gesture_probs"
+              "name": "dense_2"
             }
           }
         ]
@@ -131,7 +109,7 @@
       ],
       "weights": [
         {
-          "name": "dense_0/kernel",
+          "name": "dense/kernel",
           "shape": [
             63,
             128
@@ -139,35 +117,7 @@
           "dtype": "float32"
         },
         {
-          "name": "dense_0/bias",
-          "shape": [
-            128
-          ],
-          "dtype": "float32"
-        },
-        {
-          "name": "bn_0/gamma",
-          "shape": [
-            128
-          ],
-          "dtype": "float32"
-        },
-        {
-          "name": "bn_0/beta",
-          "shape": [
-            128
-          ],
-          "dtype": "float32"
-        },
-        {
-          "name": "bn_0/moving_mean",
-          "shape": [
-            128
-          ],
-          "dtype": "float32"
-        },
-        {
-          "name": "bn_0/moving_variance",
+          "name": "dense/bias",
           "shape": [
             128
           ],
@@ -189,35 +139,7 @@
           "dtype": "float32"
         },
         {
-          "name": "bn_1/gamma",
-          "shape": [
-            64
-          ],
-          "dtype": "float32"
-        },
-        {
-          "name": "bn_1/beta",
-          "shape": [
-            64
-          ],
-          "dtype": "float32"
-        },
-        {
-          "name": "bn_1/moving_mean",
-          "shape": [
-            64
-          ],
-          "dtype": "float32"
-        },
-        {
-          "name": "bn_1/moving_variance",
-          "shape": [
-            64
-          ],
-          "dtype": "float32"
-        },
-        {
-          "name": "gesture_probs/kernel",
+          "name": "dense_2/kernel",
           "shape": [
             64,
             10
@@ -225,7 +147,7 @@
           "dtype": "float32"
         },
         {
-          "name": "gesture_probs/bias",
+          "name": "dense_2/bias",
           "shape": [
             10
           ],
