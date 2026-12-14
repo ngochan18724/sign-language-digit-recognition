@@ -1,27 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sign Language Digit Collector</title>
+  <title>Sign Language Digit Recognition &amp; Collector</title>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 20px; line-height: 1.4; }
+    body { font-family: system-ui, sans-serif; margin: 20px; line-height: 1.45; color: #1a1a1a; }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
-    video { width: 420px; max-width: 100%; background: #111; border-radius: 8px; }
+    .stage { position: relative; display: inline-block; width: 420px; max-width: 100%; }
+    video.mirror { width: 100%; display: block; background: #111; border-radius: 8px; transform: scaleX(-1); }
+    .predict-box {
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin: 12px 0;
+      max-width: 520px;
+      background: #f8fafc;
+    }
+    .pred-digit { font-size: 32px; font-weight: 700; color: #0f4c81; }
     .counts { display: grid; grid-template-columns: repeat(5, minmax(90px, 1fr)); gap: 8px; max-width: 520px; margin: 12px 0; }
-    .digit-card { border: 1px solid #ccc; border-radius: 6px; padding: 8px; font-size: 14px; }
+    .digit-card { border: 1px solid #ccc; border-radius: 6px; padding: 8px; font-size: 14px; background: #fff; }
     button { padding: 6px 12px; cursor: pointer; }
   </style>
 </head>
 <body>
+  <h2>Sign Language Digit — Test &amp; Data Collector</h2>
+
   <div class="row">
-    <button id="btn-webcam" type="button">Turn Webcam On</button>
+    <button id="btn-webcam" type="button">Bật Webcam</button>
     <label>
       <input id="chk-autorecord" type="checkbox" disabled />
-      Auto-record
+      Tự động ghi (Auto-record)
     </label>
     <label>
-      Active digit:
+      Nhãn đang thu:
       <select id="sel-digit">
         <option value="0">0</option>
         <option value="1">1</option>
@@ -35,28 +47,47 @@
         <option value="9">9</option>
       </select>
     </label>
+    <button id="btn-load-model" type="button">Nạp TF.js Model</button>
   </div>
 
-  <video id="webcam-video" autoplay playsinline muted></video>
-
-  <div class="row" style="margin-top: 12px;">
-    <button id="btn-record-one" type="button" disabled>Record 1 Sample</button>
-    <button id="btn-undo-last" type="button" disabled>Undo Last Sample</button>
-    <button id="btn-delete-digit-last" type="button" disabled>Delete Last of Digit</button>
-    <button id="btn-clear-digit" type="button" disabled>Clear Selected Digit</button>
-    <button id="btn-download" type="button" disabled>Download JSON</button>
+  <div class="stage">
+    <video id="webcam-video" class="mirror" autoplay playsinline muted></video>
   </div>
 
-  <div id="status">Webcam is off. Auto-record is off. Total samples: 0</div>
+  <div class="predict-box">
+    <div>Kết quả nhận diện trực tiếp:</div>
+    <div class="row" style="margin: 6px 0 0 0;">
+      <span id="pred-label" class="pred-digit">--</span>
+      <span id="pred-conf">Độ tin cậy: --%</span>
+    </div>
+    <div id="model-status" style="font-size: 13px; color: #555; margin-top: 4px;">Model: Chưa nạp</div>
+  </div>
+
+  <div class="row">
+    <button id="btn-record-one" type="button" disabled>Ghi 1 mẫu</button>
+    <button id="btn-undo-last" type="button" disabled>Xóa mẫu vừa ghi</button>
+    <button id="btn-delete-digit-last" type="button" disabled>Xóa mẫu cuối của số này</button>
+    <button id="btn-clear-digit" type="button" disabled>Xóa toàn bộ số này</button>
+    <button id="btn-download" type="button" disabled>Tải JSON</button>
+  </div>
+
+  <div id="status">Webcam: OFF | Auto-record: OFF | Tổng mẫu: 0</div>
   <div id="digit-counts" class="counts"></div>
 
+  <!-- Nạp TensorFlow.js nếu bạn chạy test trực tiếp trên trình duyệt -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
   <script>
     const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    const MODEL_CANDIDATES = ["./tfjs_model/model.json", "../tfjs_model/model.json", "./model/model.json"];
 
     const btnWebcam = document.getElementById("btn-webcam");
     const chkAutoRecord = document.getElementById("chk-autorecord");
     const selDigit = document.getElementById("sel-digit");
+    const btnLoadModel = document.getElementById("btn-load-model");
     const videoEl = document.getElementById("webcam-video");
+    const predLabelEl = document.getElementById("pred-label");
+    const predConfEl = document.getElementById("pred-conf");
+    const modelStatusEl = document.getElementById("model-status");
     const btnRecordOne = document.getElementById("btn-record-one");
     const btnUndoLast = document.getElementById("btn-undo-last");
     const btnDeleteDigitLast = document.getElementById("btn-delete-digit-last");
@@ -69,9 +100,56 @@
     let isWebcamOn = false;
     let autoRecordEnabled = false;
     let autoRecordTimer = null;
-    let latestLandmarks = null; // Replace with your MediaPipe 63-float array when hand is detected
-    let samples = []; // Array of { id, label, landmarks }
+    let rafId = null;
+    let tfModel = null;
+
+    // Gán mảng 63 số float đã chuẩn hóa từ bộ trích xuất landmark của bạn vào biến này
+    let latestLandmarks = null;
+    let samples = [];
     let sampleSeq = 1;
+
+    async function loadTfjsModel() {
+      if (typeof tf === "undefined") {
+        modelStatusEl.textContent = "Model: Không tìm thấy thư viện tfjs";
+        return;
+      }
+      for (const url of MODEL_CANDIDATES) {
+        try {
+          tfModel = await tf.loadLayersModel(url);
+          modelStatusEl.textContent = `Model: Đã nạp từ ${url}`;
+          return;
+        } catch (_) {
+          // Thử đường dẫn tiếp theo
+        }
+      }
+      modelStatusEl.textContent = "Model: Không tìm thấy model.json (kiểm tra lại đường dẫn xuất TF.js)";
+    }
+
+    async function predictCurrentLandmarks() {
+      if (!tfModel || !latestLandmarks || latestLandmarks.length !== 63) {
+        predLabelEl.textContent = "--";
+        predConfEl.textContent = "Độ tin cậy: --%";
+        return;
+      }
+      const probs = tf.tidy(() => {
+        const input = tf.tensor2d([latestLandmarks], [1, 63], "float32");
+        const out = tfModel.predict(input);
+        return Array.from(out.dataSync());
+      });
+      let bestIdx = 0;
+      for (let i = 1; i < probs.length; i++) {
+        if (probs[i] > probs[bestIdx]) bestIdx = i;
+      }
+      predLabelEl.textContent = DIGITS[bestIdx] ?? String(bestIdx);
+      predConfEl.textContent = `Độ tin cậy: ${(probs[bestIdx] * 100).toFixed(1)}%`;
+    }
+
+    function loopFrame() {
+      if (!isWebcamOn) return;
+      // Nơi cập nhật latestLandmarks từ MediaPipe Hands / bộ xử lý khung hình của bạn
+      predictCurrentLandmarks();
+      rafId = requestAnimationFrame(loopFrame);
+    }
 
     function setAutoRecord(enabled) {
       autoRecordEnabled = Boolean(enabled && isWebcamOn);
@@ -94,6 +172,7 @@
           }
         }, 250);
       }
+      renderUI();
     }
 
     async function startWebcam() {
@@ -104,26 +183,54 @@
       });
       videoEl.srcObject = mediaStream;
       isWebcamOn = true;
-      btnWebcam.textContent = "Turn Webcam Off";
+      btnWebcam.textContent = "Tắt Webcam";
       btnRecordOne.disabled = false;
       setAutoRecord(false);
+      rafId = requestAnimationFrame(loopFrame);
       renderUI();
     }
 
-    function stopWebcam() {
-      // Always disable auto-record first when webcam turns off
+    async function stopWebcam() {
       setAutoRecord(false);
       isWebcamOn = false;
       latestLandmarks = null;
 
-      if (mediaStream) {
-        for (const track of mediaStream.getTracks()) {
-          track.stop();
-        }
-        mediaStream = null;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
       }
-      videoEl.srcObject = null;
-      btnWebcam.textContent = "Turn Webcam On";
+
+      // Nếu bạn dùng MediaPipe Camera helper thì dừng nó trước:
+      if (typeof mpCamera !== "undefined" && mpCamera && typeof mpCamera.stop === "function") {
+        try {
+          await mpCamera.stop();
+        } catch (_) {}
+      }    
+
+      // Dừng mọi track từ cả biến mediaStream lẫn videoEl.srcObject
+      const streamsToStop = new Set();
+      if (mediaStream) streamsToStop.add(mediaStream);
+      if (videoEl && videoEl.srcObject instanceof MediaStream) {
+        streamsToStop.add(videoEl.srcObject);
+      }
+
+      for (const stream of streamsToStop) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+          track.enabled = false;
+        }
+      }
+
+      mediaStream = null;
+      if (videoEl) {
+        videoEl.pause();
+        videoEl.srcObject = null;
+        videoEl.load(); // Giải phóng bộ đệm khung hình cũ của phần cứng
+      }
+
+      predLabelEl.textContent = "--";
+      predConfEl.textContent = "Độ tin cậy: --%";
+      btnWebcam.textContent = "Bật Webcam";
       btnRecordOne.disabled = true;
       renderUI();
     }
@@ -136,7 +243,7 @@
           await startWebcam();
         } catch (err) {
           stopWebcam();
-          statusEl.textContent = `Webcam error: ${err.message}`;
+          statusEl.textContent = `Lỗi webcam: ${err.message}`;
         }
       }
     }
@@ -200,16 +307,17 @@
 
       const camState = isWebcamOn ? "ON" : "OFF";
       const arState = autoRecordEnabled ? "ON" : "OFF";
-      statusEl.textContent = `Webcam: ${camState} | Auto-record: ${arState} | Total samples: ${samples.length}`;
+      statusEl.textContent = `Webcam: ${camState} | Auto-record: ${arState} | Tổng mẫu: ${samples.length}`;
 
       countsEl.innerHTML = DIGITS.map(
-        (d) => `<div class="digit-card"><strong>Digit ${d}</strong>: ${digitCountMap[d]}</div>`
+        (d) => `<div class="digit-card"><strong>Số ${d}</strong>: ${digitCountMap[d]}</div>`
       ).join("");
     }
 
     btnWebcam.addEventListener("click", toggleWebcam);
     chkAutoRecord.addEventListener("change", (e) => setAutoRecord(e.target.checked));
     selDigit.addEventListener("change", renderUI);
+    btnLoadModel.addEventListener("click", loadTfjsModel);
     btnRecordOne.addEventListener("click", () => {
       if (latestLandmarks && latestLandmarks.length === 63) {
         recordSample(selDigit.value, latestLandmarks);
