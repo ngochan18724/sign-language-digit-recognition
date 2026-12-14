@@ -113,7 +113,7 @@
       <button id="btn-copy-sentence" type="button">Copy chuỗi</button>
     </div>
 
-    <div id="mp-status" style="font-size: 13px; color: #555;">MediaPipe: Đang khởi tạo...</div>
+    <div id="mp-status" style="font-size: 13px; color: #555;">MediaPipe: Chưa khởi tạo (sẽ nạp khi bật Webcam)</div>
     <div id="model-status" style="font-size: 13px; color: #555;">Model: Chưa nạp</div>
   </div>
 
@@ -122,7 +122,9 @@
     <button id="btn-undo-last" type="button" disabled>Xóa mẫu vừa ghi</button>
     <button id="btn-delete-digit-last" type="button" disabled>Xóa mẫu cuối của nhãn này</button>
     <button id="btn-clear-digit" type="button" disabled>Xóa toàn bộ nhãn này</button>
-    <button id="btn-download" type="button" disabled>Tải JSON</button>
+    <button id="btn-import-json" type="button">Nạp thêm JSON cũ</button>
+    <input id="inp-import-json" type="file" accept="application/json,.json" hidden />
+    <button id="btn-download" type="button" disabled>Tải JSON gộp</button>
   </div>
 
   <div id="status">Webcam: OFF | Auto-record: OFF | Tổng mẫu: 0</div>
@@ -135,7 +137,7 @@
     const DEFAULT_LABELS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "none"];
     const MODEL_CANDIDATES = ["./model/model.json", "./tfjs_model/model.json", "../tfjs_model/model.json"];
     const AUTO_RECORD_MS = 120;
-    const MIN_FRAME_INTERVAL_MS = 32;
+    const MIN_FRAME_INTERVAL_MS = 45; // ~22 FPS cap for lighter CPU load
     const HAND_CONNECTIONS = [
       [0, 1], [1, 2], [2, 3], [3, 4],
       [0, 5], [5, 6], [6, 7], [7, 8],
@@ -166,22 +168,51 @@
     const btnUndoLast = document.getElementById("btn-undo-last");
     const btnDeleteDigitLast = document.getElementById("btn-delete-digit-last");
     const btnClearDigit = document.getElementById("btn-clear-digit");
+    const btnImportJson = document.getElementById("btn-import-json");
+    const inpImportJson = document.getElementById("inp-import-json");
     const btnDownload = document.getElementById("btn-download");
     const statusEl = document.getElementById("status");
     const countsEl = document.getElementById("label-counts");
 
+    let knownLabels = DEFAULT_LABELS.slice();
     const labelCountNodes = {};
-    countsEl.innerHTML = DEFAULT_LABELS.map((lbl) => {
-      const id = `cnt-lbl-${lbl}`;
-      const title = lbl === "none" ? "none (khác)" : `Số ${lbl}`;
-      return `<div class="digit-card"><strong>${title}</strong>: <span id="${id}">0</span></div>`;
-    }).join("");
+
+    function formatLabelTitle(lbl) {
+      if (lbl === "none") return "none (khác)";
+      if (/^\d+$/.test(lbl)) return `Số ${lbl}`;
+      return lbl;
+    }
+
+    function ensureLabelRegistered(lbl) {
+      const key = String(lbl);
+      if (knownLabels.includes(key)) return;
+      knownLabels.push(key);
+
+      const opt = document.createElement("option");
+      opt.value = key;
+      opt.textContent = formatLabelTitle(key);
+      selLabel.appendChild(opt);
+
+      const card = document.createElement("div");
+      card.className = "digit-card";
+      const spanId = `cnt-lbl-${encodeURIComponent(key)}`;
+      card.innerHTML = `<strong>${formatLabelTitle(key)}</strong>: <span id="${spanId}">0</span>`;
+      countsEl.appendChild(card);
+      labelCountNodes[key] = document.getElementById(spanId);
+    }
+
     for (const lbl of DEFAULT_LABELS) {
-      labelCountNodes[lbl] = document.getElementById(`cnt-lbl-${lbl}`);
+      const spanId = `cnt-lbl-${encodeURIComponent(lbl)}`;
+      countsEl.insertAdjacentHTML(
+        "beforeend",
+        `<div class="digit-card"><strong>${formatLabelTitle(lbl)}</strong>: <span id="${spanId}">0</span></div>`
+      );
+      labelCountNodes[lbl] = document.getElementById(spanId);
     }
 
     let activeLabels = DEFAULT_LABELS.slice();
     let handLandmarker = null;
+    let handLandmarkerPromise = null;
     let mediaStream = null;
     let isWebcamOn = false;
     let autoRecordEnabled = false;
@@ -213,7 +244,6 @@
     function updateSentenceFromPrediction(filteredToken) {
       const requiredFrames = Number(selStable.value) || 5;
 
-      // Reset hold state whenever hand leaves a digit (e.g. goes to "none" or "--")
       if (!filteredToken || filteredToken === "none") {
         resetSentenceTracker();
         return;
@@ -234,24 +264,36 @@
       }
     }
 
-    async function initHandLandmarker() {
-      try {
-        const vision = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-        );
-        handLandmarker = await HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath:
-              "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-            delegate: "CPU",
-          },
-          runningMode: "VIDEO",
-          numHands: 1,
-        });
-        mpStatusEl.textContent = "MediaPipe: Sẵn sàng (hỗ trợ cả tay trái và tay phải)";
-      } catch (err) {
-        mpStatusEl.textContent = `MediaPipe lỗi: ${err.message}`;
-      }
+    async function ensureHandLandmarker() {
+      if (handLandmarker) return handLandmarker;
+      if (handLandmarkerPromise) return handLandmarkerPromise;
+
+      mpStatusEl.textContent = "MediaPipe: Đang tải WASM & HandLandmarker...";
+      handLandmarkerPromise = (async () => {
+        try {
+          const vision = await FilesetResolver.forVisionTasks(
+            "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+          );
+          handLandmarker = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath:
+                "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+              delegate: "CPU",
+            },
+            runningMode: "VIDEO",
+            numHands: 1,
+          });
+          mpStatusEl.textContent = "MediaPipe: Sẵn sàng (hỗ trợ cả tay trái và tay phải)";
+          return handLandmarker;
+        } catch (err) {
+          mpStatusEl.textContent = `MediaPipe lỗi: ${err.message}`;
+          throw err;
+        } finally {
+          handLandmarkerPromise = null;
+        }
+      })();
+
+      return handLandmarkerPromise;
     }
 
     function normalizeLandmarks(lmList) {
@@ -436,21 +478,27 @@
 
     async function startWebcam() {
       if (isWebcamOn) return;
-      mediaStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: 640, height: 480 },
-        audio: false,
-      });
-      videoEl.srcObject = mediaStream;
-      await videoEl.play();
-      lastVideoTime = -1;
-      lastProcessTime = 0;
-      resetSentenceTracker();
-      isWebcamOn = true;
-      btnWebcam.textContent = "Tắt Webcam";
-      btnRecordOne.disabled = false;
-      setAutoRecord(false);
-      rafId = requestAnimationFrame(loopFrame);
-      renderUI();
+      btnWebcam.disabled = true;
+      try {
+        await ensureHandLandmarker();
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: 640, height: 480 },
+          audio: false,
+        });
+        videoEl.srcObject = mediaStream;
+        await videoEl.play();
+        lastVideoTime = -1;
+        lastProcessTime = 0;
+        resetSentenceTracker();
+        isWebcamOn = true;
+        btnWebcam.textContent = "Tắt Webcam";
+        btnRecordOne.disabled = false;
+        setAutoRecord(false);
+        rafId = requestAnimationFrame(loopFrame);
+        renderUI();
+      } finally {
+        btnWebcam.disabled = false;
+      }
     }
 
     function stopWebcam() {
@@ -483,7 +531,9 @@
       predLabelEl.textContent = "--";
       predConfEl.textContent = "Độ tin cậy: --%";
       predRawEl.textContent = "(Raw: --)";
-      mpStatusEl.textContent = "MediaPipe: Đã tắt webcam";
+      mpStatusEl.textContent = handLandmarker
+        ? "MediaPipe: Đã tắt webcam (đã sẵn sàng cho lần bật sau)"
+        : "MediaPipe: Đã tắt webcam";
       btnWebcam.textContent = "Bật Webcam";
       btnRecordOne.disabled = true;
       renderUI();
@@ -505,6 +555,7 @@
     function recordSample(label, landmarks) {
       if (!Array.isArray(landmarks) || landmarks.length !== 63) return;
       const lbl = String(label);
+      ensureLabelRegistered(lbl);
       const batchId = sampleSeq++;
       const addMirror = chkMirrorAug.checked;
       const batchCount = addMirror ? 2 : 1;
@@ -554,27 +605,73 @@
       renderUI();
     }
 
+    async function handleImportJsonFile(file) {
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const rawItems = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed?.samples)
+            ? parsed.samples
+            : null;
+
+        if (!rawItems) {
+          statusEl.textContent = "Lỗi nạp JSON: file phải là mảng mẫu [{ label, landmarks }, ...].";
+          return;
+        }
+
+        let importedCount = 0;
+        for (const item of rawItems) {
+          if (!item || typeof item !== "object") continue;
+          const lbl = String(item.label ?? "").trim();
+          const lm = item.landmarks;
+          if (!lbl || !Array.isArray(lm) || lm.length !== 63) continue;
+          const nums = lm.map(Number);
+          if (nums.some((v) => !Number.isFinite(v))) continue;
+
+          ensureLabelRegistered(lbl);
+          samples.push({
+            id: sampleSeq++,
+            label: lbl,
+            landmarks: nums,
+            batchCount: 1,
+          });
+          importedCount += 1;
+        }
+
+        renderUI();
+        statusEl.textContent = `Đã nạp thêm ${importedCount} mẫu từ "${file.name}" (file gốc giữ nguyên). Tổng mẫu: ${samples.length}`;
+      } catch (err) {
+        statusEl.textContent = `Lỗi đọc JSON: ${err.message}`;
+      } finally {
+        inpImportJson.value = "";
+      }
+    }
+
     function downloadDataset() {
       const payload = samples.map(({ label, landmarks }) => ({ label, landmarks }));
       const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "landmarks_digits.json";
+      a.download = "landmarks_digits_merged.json";
       a.click();
       URL.revokeObjectURL(url);
     }
 
     function renderUI() {
       const activeLbl = selLabel.value;
-      const countMap = Object.fromEntries(DEFAULT_LABELS.map((l) => [l, 0]));
+      const countMap = Object.fromEntries(knownLabels.map((l) => [l, 0]));
       for (const s of samples) {
         if (s.label in countMap) {
           countMap[s.label] += 1;
         }
       }
-      for (const l of DEFAULT_LABELS) {
-        labelCountNodes[l].textContent = String(countMap[l]);
+      for (const l of knownLabels) {
+        if (labelCountNodes[l]) {
+          labelCountNodes[l].textContent = String(countMap[l]);
+        }
       }
 
       btnUndoLast.disabled = samples.length === 0;
@@ -584,7 +681,9 @@
 
       const camState = isWebcamOn ? "ON" : "OFF";
       const arState = autoRecordEnabled ? "ON" : "OFF";
-      statusEl.textContent = `Webcam: ${camState} | Auto-record: ${arState} | Tổng mẫu: ${samples.length}`;
+      if (!statusEl.textContent.startsWith("Đã nạp thêm") && !statusEl.textContent.startsWith("Lỗi")) {
+        statusEl.textContent = `Webcam: ${camState} | Auto-record: ${arState} | Tổng mẫu: ${samples.length}`;
+      }
     }
 
     rngConf.addEventListener("input", () => {
@@ -602,12 +701,17 @@
     btnUndoLast.addEventListener("click", undoLastSample);
     btnDeleteDigitLast.addEventListener("click", () => deleteLastOfLabel(selLabel.value));
     btnClearDigit.addEventListener("click", () => clearLabel(selLabel.value));
+    btnImportJson.addEventListener("click", () => inpImportJson.click());
+    inpImportJson.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      handleImportJsonFile(file);
+    });
     btnDownload.addEventListener("click", downloadDataset);
 
-    btnSpace = document.getElementById("btn-space");
-    btnBackspace = document.getElementById("btn-backspace");
-    btnClearSentence = document.getElementById("btn-clear-sentence");
-    btnCopySentence = document.getElementById("btn-copy-sentence");
+    const btnSpace = document.getElementById("btn-space");
+    const btnBackspace = document.getElementById("btn-backspace");
+    const btnClearSentence = document.getElementById("btn-clear-sentence");
+    const btnCopySentence = document.getElementById("btn-copy-sentence");
 
     btnSpace.addEventListener("click", () => {
       sentenceChars.push(" ");
@@ -632,7 +736,6 @@
 
     renderUI();
     renderSentence();
-    initHandLandmarker();
   </script>
 </body>
 </html>
