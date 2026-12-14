@@ -96,6 +96,9 @@ def export_mlp_to_tfjs(keras_path: Path, out_dir: Path) -> None:
                     },
                 }
             )
+        elif cls_name == "Activation":
+            act_fn = layer.get_config().get("activation")
+            # Apply matching activation in your TF.js graph/weights builder (relu, softmax, etc.)
         else:
             raise ValueError(f"Unsupported layer for lightweight TF.js export: {cls_name}")
 
