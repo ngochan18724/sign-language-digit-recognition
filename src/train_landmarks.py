@@ -363,9 +363,6 @@ def _augment_landmarks(
     return out.astype(np.float32)
 
 
-from tensorflow import keras
-
-
 def _build_mlp(
     input_dim: int,
     num_classes: int,
