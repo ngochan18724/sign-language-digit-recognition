@@ -408,6 +408,7 @@ def _compute_class_weights(
         weights = {cls_idx: w / mean_w for cls_idx, w in weights.items()}
     return weights
 
+
 def train_specialist_groups(
     x_data: np.ndarray,
     y_indices: np.ndarray,
