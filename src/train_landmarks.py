@@ -9,6 +9,8 @@ from typing import Any
 
 import numpy as np
 from tensorflow import keras
+from dataclasses import dataclass
+import keras
 
 from src.landmark_model import build_landmark_classifier
 from src.landmarks import NUM_HAND_LANDMARKS
@@ -255,6 +257,10 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    load_landmark_dataset(json_path)
+    specialists = train_specialist_groups(x_data, y_indices, label_map, cfg)
+    model, histories = train_two_stage_and_finetune(x_data, y_indices, label_map, specialists, cfg)
+    
     args = _parse_args()
     if args.command == "train":
         _, label_map, hist = train_initial_model(
@@ -281,6 +287,190 @@ def main() -> None:
         final_acc = hist["accuracy"][-1] if hist.get("accuracy") else 0.0
         print(f"Updated model saved to {out_file} | acc={final_acc:.4f}")
 
+CONFUSED_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("8", "9"),
+    ("3", "6", "9"),
+)
+
+
+@dataclass
+class TwoStageTrainingConfig:
+    epochs_group: int = 35
+    epochs_joint: int = 60
+    epochs_finetune: int = 30
+    batch_size: int = 32
+    lr_group: float = 1e-3
+    lr_joint: float = 1e-3
+    lr_finetune: float = 2e-4
+    hard_digit_boost: float = 1.5
+    jitter_std: float = 0.015
+    seed: int = 42
+
+
+def _augment_landmarks(
+    x: np.ndarray,
+    rng: np.random.Generator,
+    jitter_std: float = 0.015,
+) -> np.ndarray:
+    """Apply small Gaussian coordinate noise and mild isotropic scale jitter."""
+    if jitter_std <= 0.0 or len(x) == 0:
+        return x.astype(np.float32, copy=True)
+    scale = rng.uniform(0.94, 1.06, size=(len(x), 1)).astype(np.float32)
+    noise = rng.normal(0.0, jitter_std, size=x.shape).astype(np.float32)
+    return (x.astype(np.float32) * scale + noise).astype(np.float32)
+
+
+def _build_mlp(input_dim: int, num_classes: int, hidden_units: tuple[int, ...] = (128, 64)) -> keras.Model:
+    inputs = keras.Input(shape=(input_dim,), dtype="float32", name="landmark_features")
+    x = inputs
+    for idx, units in enumerate(hidden_units):
+        x = keras.layers.Dense(units, use_bias=True, name=f"dense_{idx}")(x)
+        x = keras.layers.BatchNormalization(name=f"bn_{idx}")(x)
+        x = keras.layers.Activation("relu")(x)
+        x = keras.layers.Dropout(0.25, name=f"dropout_{idx}")(x)
+    outputs = keras.layers.Dense(num_classes, activation="softmax", name="gesture_probs")(x)
+    return keras.Model(inputs=inputs, outputs=outputs, name="landmark_mlp")
+
+
+def _compute_class_weights(
+    y_indices: np.ndarray,
+    label_map: dict[int, str],
+    confused_labels: set[str],
+    boost: float,
+) -> dict[int, float]:
+    counts = np.bincount(y_indices, minlength=len(label_map))
+    weights: dict[int, float] = {}
+    for idx, label in label_map.items():
+        base_w = 1.0 / max(int(counts[idx]), 1)
+        if label in {"8", "9"}:
+            mult = 2.0
+        elif label in confused_labels:
+            mult = boost
+        else:
+            mult = 1.0
+        weights[idx] = float(base_w * mult)
+    # Normalize mean weight to ~1.0 for stable gradient magnitudes
+    mean_w = np.mean(list(weights.values()))
+    if mean_w > 0:
+        weights = {k: v / mean_w for k, v in weights.items()}
+    return weights
+
+
+def train_specialist_groups(
+    x_data: np.ndarray,
+    y_indices: np.ndarray,
+    label_map: dict[int, str],
+    cfg: TwoStageTrainingConfig,
+) -> dict[tuple[str, ...], keras.Model]:
+    """Train separate specialist models on confused digit subsets first."""
+    rng = np.random.default_rng(cfg.seed)
+    inv_map = {v: k for k, v in label_map.items()}
+    specialist_models: dict[tuple[str, ...], keras.Model] = {}
+    input_dim = int(x_data.shape[1])
+
+    for group in CONFUSED_GROUPS:
+        target_global_ids = [inv_map[lbl] for lbl in group if lbl in inv_map]
+        if len(target_global_ids) < 2:
+            continue
+
+        mask = np.isin(y_indices, target_global_ids)
+        x_sub = x_data[mask]
+        y_sub_global = y_indices[mask]
+        if len(x_sub) < 4:
+            continue
+
+        local_remap = {gid: local_idx for local_idx, gid in enumerate(target_global_ids)}
+        y_local = np.array([local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32)
+
+        x_aug = np.vstack([x_sub, _augment_landmarks(x_sub, rng, cfg.jitter_std)])
+        y_aug = np.concatenate([y_local, y_local])
+
+        model = _build_mlp(input_dim=input_dim, num_classes=len(target_global_ids), hidden_units=(64, 32))
+        model.compile(
+            optimizer=keras.optimizers.Adam(learning_rate=cfg.lr_group),
+            loss="sparse_categorical_crossentropy",
+            metrics=["accuracy"],
+        )
+        model.fit(
+            x_aug,
+            y_aug,
+            batch_size=min(cfg.batch_size, len(x_aug)),
+            epochs=cfg.epochs_group,
+            shuffle=True,
+            verbose=0,
+        )
+        specialist_models[group] = model
+
+    return specialist_models
+
+
+def train_two_stage_and_finetune(
+    x_data: np.ndarray,
+    y_indices: np.ndarray,
+    label_map: dict[int, str],
+    specialist_models: dict[tuple[str, ...], keras.Model] | None = None,
+    cfg: TwoStageTrainingConfig | None = None,
+) -> tuple[keras.Model, dict[str, keras.callbacks.History]]:
+    """Train full 10-class model jointly, then fine-tune with emphasis on hard digits."""
+    cfg = cfg or TwoStageTrainingConfig()
+    rng = np.random.default_rng(cfg.seed + 1)
+    num_classes = len(label_map)
+    input_dim = int(x_data.shape[1])
+    confused_labels = {lbl for grp in CONFUSED_GROUPS for lbl in grp}
+
+    model = _build_mlp(input_dim=input_dim, num_classes=num_classes, hidden_units=(128, 64))
+
+    # Transfer shared hidden Dense weights from the first specialist if shapes match
+    if specialist_models:
+        first_spec = next(iter(specialist_models.values()))
+        for layer_name in ("dense_0", "dense_1"):
+            src_layer = first_spec.get_layer(layer_name)
+            dst_layer = model.get_layer(layer_name)
+            src_w, dst_w = src_layer.get_weights(), dst_layer.get_weights()
+            if len(src_w) == len(dst_w) and all(a.shape == b.shape for a, b in zip(src_w, dst_w)):
+                dst_layer.set_weights(src_w)
+
+    class_weights = _compute_class_weights(
+        y_indices=y_indices,
+        label_map=label_map,
+        confused_labels=confused_labels,
+        boost=cfg.hard_digit_boost,
+    )
+
+    model.compile(
+        optimizer=keras.optimizers.Adam(learning_rate=cfg.lr_joint),
+        loss="sparse_categorical_crossentropy",
+        metrics=["accuracy"],
+    )
+    joint_hist = model.fit(
+        x_data,
+        y_indices,
+        batch_size=cfg.batch_size,
+        epochs=cfg.epochs_joint,
+        class_weight=class_weights,
+        shuffle=True,
+        verbose=0,
+    )
+
+    # Joint fine-tuning pass on augmented data with lower learning rate
+    x_ft = np.vstack([x_data, _augment_landmarks(x_data, rng, cfg.jitter_std)])
+    y_ft = np.concatenate([y_indices, y_indices])
+    model.compile(
+        optimizer=keras.optimizers.Adam(learning_rate=cfg.lr_finetune),
+        loss="sparse_categorical_crossentropy",
+        metrics=["accuracy"],
+    )
+    ft_hist = model.fit(
+        x_ft,
+        y_ft,
+        batch_size=cfg.batch_size,
+        epochs=cfg.epochs_finetune,
+        class_weight=class_weights,
+        shuffle=True,
+        verbose=0,
+    )
+
+    return model, {"joint": joint_hist, "finetune": ft_hist}
 
 if __name__ == "__main__":
     main()
