@@ -303,7 +303,7 @@ class TwoStageTrainingConfig:
     lr_joint: float = 1e-3
     lr_finetune: float = 2e-4
     hard_digit_boost: float = 1.5
-    jitter_std: float = 0.015
+    jitter_std: float = 0.008
     seed: int = 42
 
 
