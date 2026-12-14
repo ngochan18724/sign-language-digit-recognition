@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from tensorflow import keras
-from dataclasses import dataclass
 
 from src.landmark_model import build_landmark_classifier
 from src.landmarks import NUM_HAND_LANDMARKS
@@ -311,7 +311,9 @@ def _augment_landmarks(
     return (x.astype(np.float32) * scale + noise).astype(np.float32)
 
 
-def _build_mlp(input_dim: int, num_classes: int, hidden_units: tuple[int, ...] = (128, 64)) -> keras.Model:
+def _build_mlp(
+    input_dim: int, num_classes: int, hidden_units: tuple[int, ...] = (128, 64)
+) -> keras.Model:
     inputs = keras.Input(shape=(input_dim,), dtype="float32", name="landmark_features")
     x = inputs
     for idx, units in enumerate(hidden_units):
@@ -319,7 +321,9 @@ def _build_mlp(input_dim: int, num_classes: int, hidden_units: tuple[int, ...] =
         x = keras.layers.BatchNormalization(name=f"bn_{idx}")(x)
         x = keras.layers.Activation("relu")(x)
         x = keras.layers.Dropout(0.25, name=f"dropout_{idx}")(x)
-    outputs = keras.layers.Dense(num_classes, activation="softmax", name="gesture_probs")(x)
+    outputs = keras.layers.Dense(
+        num_classes, activation="softmax", name="gesture_probs"
+    )(x)
     return keras.Model(inputs=inputs, outputs=outputs, name="landmark_mlp")
 
 
@@ -370,13 +374,21 @@ def train_specialist_groups(
         if len(x_sub) < 4:
             continue
 
-        local_remap = {gid: local_idx for local_idx, gid in enumerate(target_global_ids)}
-        y_local = np.array([local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32)
+        local_remap = {
+            gid: local_idx for local_idx, gid in enumerate(target_global_ids)
+        }
+        y_local = np.array(
+            [local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32
+        )
 
         x_aug = np.vstack([x_sub, _augment_landmarks(x_sub, rng, cfg.jitter_std)])
         y_aug = np.concatenate([y_local, y_local])
 
-        model = _build_mlp(input_dim=input_dim, num_classes=len(target_global_ids), hidden_units=(64, 32))
+        model = _build_mlp(
+            input_dim=input_dim,
+            num_classes=len(target_global_ids),
+            hidden_units=(64, 32),
+        )
         model.compile(
             optimizer=keras.optimizers.Adam(learning_rate=cfg.lr_group),
             loss="sparse_categorical_crossentropy",
@@ -409,7 +421,9 @@ def train_two_stage_and_finetune(
     input_dim = int(x_data.shape[1])
     confused_labels = {lbl for grp in CONFUSED_GROUPS for lbl in grp}
 
-    model = _build_mlp(input_dim=input_dim, num_classes=num_classes, hidden_units=(128, 64))
+    model = _build_mlp(
+        input_dim=input_dim, num_classes=num_classes, hidden_units=(128, 64)
+    )
 
     # Transfer shared hidden Dense weights from the first specialist if shapes match
     if specialist_models:
@@ -418,7 +432,9 @@ def train_two_stage_and_finetune(
             src_layer = first_spec.get_layer(layer_name)
             dst_layer = model.get_layer(layer_name)
             src_w, dst_w = src_layer.get_weights(), dst_layer.get_weights()
-            if len(src_w) == len(dst_w) and all(a.shape == b.shape for a, b in zip(src_w, dst_w)):
+            if len(src_w) == len(dst_w) and all(
+                a.shape == b.shape for a, b in zip(src_w, dst_w)
+            ):
                 dst_layer.set_weights(src_w)
 
     class_weights = _compute_class_weights(
@@ -462,6 +478,7 @@ def train_two_stage_and_finetune(
     )
 
     return model, {"joint": joint_hist, "finetune": ft_hist}
+
 
 if __name__ == "__main__":
     main()
