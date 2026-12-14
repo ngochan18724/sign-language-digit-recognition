@@ -10,7 +10,6 @@ from typing import Any
 import numpy as np
 from tensorflow import keras
 from dataclasses import dataclass
-import keras
 
 from src.landmark_model import build_landmark_classifier
 from src.landmarks import NUM_HAND_LANDMARKS
@@ -257,35 +256,27 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    load_landmark_dataset(json_path)
-    specialists = train_specialist_groups(x_data, y_indices, label_map, cfg)
-    model, histories = train_two_stage_and_finetune(x_data, y_indices, label_map, specialists, cfg)
-    
     args = _parse_args()
-    if args.command == "train":
-        _, label_map, hist = train_initial_model(
-            json_path=args.data,
-            output_model_path=args.out,
-            epochs=args.epochs,
-            batch_size=args.batch_size,
-            learning_rate=args.lr,
-        )
-        final_acc = hist["accuracy"][-1] if hist.get("accuracy") else 0.0
-        print(
-            f"Saved initial model to {args.out} | labels={label_map} | acc={final_acc:.4f}"
-        )
-    elif args.command == "continue":
-        _, hist = continue_training_model(
-            model_path=args.model,
-            json_path=args.data,
-            output_model_path=args.out,
-            epochs=args.epochs,
-            batch_size=args.batch_size,
-            learning_rate=args.lr,
-        )
-        out_file = args.out or args.model
-        final_acc = hist["accuracy"][-1] if hist.get("accuracy") else 0.0
-        print(f"Updated model saved to {out_file} | acc={final_acc:.4f}")
+    cfg = TwoStageTrainingConfig()
+
+    x_data, y_indices, label_map = load_landmark_dataset(args.dataset)
+    specialists = train_specialist_groups(x_data, y_indices, label_map, cfg)
+    model, histories = train_two_stage_and_finetune(
+        x_data,
+        y_indices,
+        label_map,
+        specialists,
+        cfg,
+    )
+
+    model.save(args.output)
+    final_joint_acc = histories["joint"].history["accuracy"][-1]
+    final_ft_acc = histories["finetune"].history["accuracy"][-1]
+    print(
+        f"Saved model to {args.output} | "
+        f"joint_acc={final_joint_acc:.4f} | finetune_acc={final_ft_acc:.4f}"
+    )
+
 
 CONFUSED_GROUPS: tuple[tuple[str, ...], ...] = (
     ("8", "9"),
