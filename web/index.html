@@ -38,7 +38,11 @@
     <button id="btn-webcam" type="button">Bật Webcam</button>
     <label>
       <input id="chk-autorecord" type="checkbox" disabled />
-      Tự động ghi (Auto-record)
+      Tự động ghi nhanh (120ms)
+    </label>
+    <label>
+      <input id="chk-mirror-aug" type="checkbox" checked />
+      Kèm bản đảo trục X (trái/phải)
     </label>
     <label>
       Nhãn đang thu:
@@ -90,6 +94,8 @@
 
     const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
     const MODEL_CANDIDATES = ["./tfjs_model/model.json", "../tfjs_model/model.json", "./model/model.json"];
+    const AUTO_RECORD_MS = 120;
+    const MIN_FRAME_INTERVAL_MS = 32; // ~30 FPS cap for smooth capture
     const HAND_CONNECTIONS = [
       [0, 1], [1, 2], [2, 3], [3, 4],
       [0, 5], [5, 6], [6, 7], [7, 8],
@@ -101,6 +107,7 @@
 
     const btnWebcam = document.getElementById("btn-webcam");
     const chkAutoRecord = document.getElementById("chk-autorecord");
+    const chkMirrorAug = document.getElementById("chk-mirror-aug");
     const selDigit = document.getElementById("sel-digit");
     const btnLoadModel = document.getElementById("btn-load-model");
     const videoEl = document.getElementById("webcam-video");
@@ -118,6 +125,15 @@
     const statusEl = document.getElementById("status");
     const countsEl = document.getElementById("digit-counts");
 
+    const digitCountNodes = {};
+    countsEl.innerHTML = DIGITS.map((d) => {
+      const spanId = `cnt-digit-${d}`;
+      return `<div class="digit-card"><strong>Số ${d}</strong>: <span id="${spanId}">0</span></div>`;
+    }).join("");
+    for (const d of DIGITS) {
+      digitCountNodes[d] = document.getElementById(`cnt-digit-${d}`);
+    }
+
     let handLandmarker = null;
     let mediaStream = null;
     let isWebcamOn = false;
@@ -125,9 +141,10 @@
     let autoRecordTimer = null;
     let rafId = null;
     let lastVideoTime = -1;
+    let lastProcessTime = 0;
     let tfModel = null;
     let latestLandmarks = null;
-    let samples = [];
+    let samples = []; // { id, label, landmarks, batchCount }
     let sampleSeq = 1;
 
     async function initHandLandmarker() {
@@ -139,19 +156,18 @@
           baseOptions: {
             modelAssetPath:
               "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-            delegate: "GPU",
+            delegate: "CPU",
           },
           runningMode: "VIDEO",
           numHands: 1,
         });
-        mpStatusEl.textContent = "MediaPipe: Sẵn sàng (giơ tay trước webcam)";
+        mpStatusEl.textContent = "MediaPipe: Sẵn sàng (hỗ trợ cả tay trái và tay phải)";
       } catch (err) {
         mpStatusEl.textContent = `MediaPipe lỗi: ${err.message}`;
       }
     }
 
     function normalizeLandmarks(lmList) {
-      // lmList có 21 điểm { x, y, z } -> chuẩn hóa theo cổ tay (0) và khoảng cách cổ tay tới gốc ngón giữa (9)
       const wrist = lmList[0];
       const midMcp = lmList[9];
       const dx = midMcp.x - wrist.x;
@@ -159,15 +175,23 @@
       const dz = (midMcp.z || 0) - (wrist.z || 0);
       const scale = Math.max(Math.hypot(dx, dy, dz), 1e-5);
 
-      const vec = [];
-      for (const pt of lmList) {
-        vec.push(
-          (pt.x - wrist.x) / scale,
-          (pt.y - wrist.y) / scale,
-          ((pt.z || 0) - (wrist.z || 0)) / scale
-        );
+      const vec = new Array(63);
+      for (let i = 0; i < 21; i++) {
+        const pt = lmList[i];
+        const base = i * 3;
+        vec[base] = (pt.x - wrist.x) / scale;
+        vec[base + 1] = (pt.y - wrist.y) / scale;
+        vec[base + 2] = ((pt.z || 0) - (wrist.z || 0)) / scale;
       }
       return vec;
+    }
+
+    function mirrorLandmarks63(vec63) {
+      const out = vec63.slice();
+      for (let i = 0; i < out.length; i += 3) {
+        out[i] = -out[i];
+      }
+      return out;
     }
 
     function drawSkeleton(lmList) {
@@ -209,9 +233,11 @@
     }
 
     function predictCurrentLandmarks() {
-      if (!tfModel || !latestLandmarks || latestLandmarks.length !== 63) {
-        predLabelEl.textContent = "--";
-        predConfEl.textContent = "Độ tin cậy: --%";
+      if (autoRecordEnabled || !tfModel || !latestLandmarks || latestLandmarks.length !== 63) {
+        if (!tfModel || !latestLandmarks || latestLandmarks.length !== 63) {
+          predLabelEl.textContent = "--";
+          predConfEl.textContent = "Độ tin cậy: --%";
+        }
         return;
       }
       const probs = tf.tidy(() => {
@@ -227,10 +253,11 @@
       predConfEl.textContent = `Độ tin cậy: ${(probs[bestIdx] * 100).toFixed(1)}%`;
     }
 
-    function loopFrame() {
+    function loopFrame(now) {
       if (!isWebcamOn) return;
 
-      if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+      if (now - lastProcessTime >= MIN_FRAME_INTERVAL_MS && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+        lastProcessTime = now;
         if (canvasEl.width !== videoEl.videoWidth || canvasEl.height !== videoEl.videoHeight) {
           canvasEl.width = videoEl.videoWidth;
           canvasEl.height = videoEl.videoHeight;
@@ -238,7 +265,7 @@
 
         if (handLandmarker && videoEl.currentTime !== lastVideoTime) {
           lastVideoTime = videoEl.currentTime;
-          const res = handLandmarker.detectForVideo(videoEl, performance.now());
+          const res = handLandmarker.detectForVideo(videoEl, now);
           const hand = res.landmarks && res.landmarks[0] ? res.landmarks[0] : null;
           if (hand && hand.length === 21) {
             drawSkeleton(hand);
@@ -275,7 +302,7 @@
           if (latestLandmarks && latestLandmarks.length === 63) {
             recordSample(selDigit.value, latestLandmarks);
           }
-        }, 250);
+        }, AUTO_RECORD_MS);
       }
       renderUI();
     }
@@ -289,6 +316,7 @@
       videoEl.srcObject = mediaStream;
       await videoEl.play();
       lastVideoTime = -1;
+      lastProcessTime = 0;
       isWebcamOn = true;
       btnWebcam.textContent = "Tắt Webcam";
       btnRecordOne.disabled = false;
@@ -346,24 +374,44 @@
 
     function recordSample(label, landmarks) {
       if (!Array.isArray(landmarks) || landmarks.length !== 63) return;
+      const lbl = String(label);
+      const batchId = sampleSeq++;
+      const addMirror = chkMirrorAug.checked;
+      const batchCount = addMirror ? 2 : 1;
+
       samples.push({
-        id: sampleSeq++,
-        label: String(label),
+        id: batchId,
+        label: lbl,
         landmarks: landmarks.slice(),
+        batchCount,
       });
+      if (addMirror) {
+        samples.push({
+          id: batchId,
+          label: lbl,
+          landmarks: mirrorLandmarks63(landmarks),
+          batchCount,
+        });
+      }
       renderUI();
     }
 
     function undoLastSample() {
       if (samples.length === 0) return;
-      samples.pop();
+      const last = samples[samples.length - 1];
+      const removeCount = last.batchCount || 1;
+      for (let i = 0; i < removeCount && samples.length > 0; i++) {
+        samples.pop();
+      }
       renderUI();
     }
 
     function deleteLastOfDigit(label) {
+      const target = String(label);
       for (let i = samples.length - 1; i >= 0; i--) {
-        if (samples[i].label === String(label)) {
-          samples.splice(i, 1);
+        if (samples[i].label === target) {
+          const targetBatchId = samples[i].id;
+          samples = samples.filter((s) => s.id !== targetBatchId);
           renderUI();
           return;
         }
@@ -378,7 +426,7 @@
 
     function downloadDataset() {
       const payload = samples.map(({ label, landmarks }) => ({ label, landmarks }));
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -395,6 +443,9 @@
           digitCountMap[s.label] += 1;
         }
       }
+      for (const d of DIGITS) {
+        digitCountNodes[d].textContent = String(digitCountMap[d]);
+      }
 
       btnUndoLast.disabled = samples.length === 0;
       btnDownload.disabled = samples.length === 0;
@@ -404,10 +455,6 @@
       const camState = isWebcamOn ? "ON" : "OFF";
       const arState = autoRecordEnabled ? "ON" : "OFF";
       statusEl.textContent = `Webcam: ${camState} | Auto-record: ${arState} | Tổng mẫu: ${samples.length}`;
-
-      countsEl.innerHTML = DIGITS.map(
-        (d) => `<div class="digit-card"><strong>Số ${d}</strong>: ${digitCountMap[d]}</div>`
-      ).join("");
     }
 
     btnWebcam.addEventListener("click", toggleWebcam);
