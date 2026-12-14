@@ -381,27 +381,32 @@ def _build_mlp(
 
 def _compute_class_weights(
     y_indices: np.ndarray,
-    label_map: dict[int, str],
+    label_map: dict[Any, Any],
     confused_labels: set[str],
     boost: float,
 ) -> dict[int, float]:
-    counts = np.bincount(y_indices, minlength=len(label_map))
-    weights: dict[int, float] = {}
-    for idx, label in label_map.items():
-        base_w = 1.0 / max(int(counts[idx]), 1)
-        if label in {"8", "9"}:
-            mult = 2.0
-        elif label in confused_labels:
-            mult = boost
-        else:
-            mult = 1.0
-        weights[idx] = float(base_w * mult)
-    # Normalize mean weight to ~1.0 for stable gradient magnitudes
-    mean_w = np.mean(list(weights.values()))
-    if mean_w > 0:
-        weights = {k: v / mean_w for k, v in weights.items()}
-    return weights
+    y_arr = np.asarray(y_indices, dtype=np.int64)
+    num_classes = max(len(label_map), int(y_arr.max()) + 1 if len(y_arr) > 0 else 1)
+    counts = np.bincount(y_arr, minlength=num_classes)
 
+    weights: dict[int, float] = {}
+    for k, v in label_map.items():
+        # Support both {class_idx: label_str} and {label_str: class_idx}
+        if isinstance(k, int) or (isinstance(k, str) and k.isdigit()):
+            cls_idx = int(k)
+            label_str = str(v)
+        else:
+            cls_idx = int(v)
+            label_str = str(k)
+
+        base_w = 1.0 / max(int(counts[cls_idx]), 1)
+        mult = boost if label_str in confused_labels else 1.0
+        weights[cls_idx] = float(base_w * mult)
+
+    mean_w = float(np.mean(list(weights.values()))) if weights else 1.0
+    if mean_w > 0.0:
+        weights = {cls_idx: w / mean_w for cls_idx, w in weights.items()}
+    return weights
 
 def train_specialist_groups(
     x_data: np.ndarray,
