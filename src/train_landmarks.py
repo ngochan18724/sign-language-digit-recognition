@@ -363,20 +363,21 @@ def _augment_landmarks(
     return out.astype(np.float32)
 
 
+from tensorflow import keras
+
+
 def _build_mlp(
-    input_dim: int, num_classes: int, hidden_units: tuple[int, ...] = (128, 64)
+    input_dim: int,
+    num_classes: int,
+    hidden_units: tuple[int, ...] = (128, 64),
 ) -> keras.Model:
-    inputs = keras.Input(shape=(input_dim,), dtype="float32", name="landmark_features")
+    inputs = keras.Input(shape=(input_dim,))
     x = inputs
-    for idx, units in enumerate(hidden_units):
-        x = keras.layers.Dense(units, use_bias=True, name=f"dense_{idx}")(x)
-        x = keras.layers.BatchNormalization(name=f"bn_{idx}")(x)
-        x = keras.layers.Activation("relu")(x)
-        x = keras.layers.Dropout(0.25, name=f"dropout_{idx}")(x)
-    outputs = keras.layers.Dense(
-        num_classes, activation="softmax", name="gesture_probs"
-    )(x)
-    return keras.Model(inputs=inputs, outputs=outputs, name="landmark_mlp")
+    for units in hidden_units:
+        x = keras.layers.Dense(units, activation="relu")(x)
+        x = keras.layers.Dropout(0.2)(x)
+    outputs = keras.layers.Dense(num_classes, activation="softmax")(x)
+    return keras.Model(inputs=inputs, outputs=outputs)
 
 
 def _compute_class_weights(
