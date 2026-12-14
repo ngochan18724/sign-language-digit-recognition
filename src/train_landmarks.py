@@ -332,20 +332,35 @@ class TwoStageTrainingConfig:
     lr_finetune: float = 2e-4
     hard_digit_boost: float = 1.5
     jitter_std: float = 0.008
+    mirror_prob: float = 0.5
     seed: int = 42
 
 
 def _augment_landmarks(
     x: np.ndarray,
     rng: np.random.Generator,
-    jitter_std: float = 0.015,
+    jitter_std: float = 0.008,
+    mirror_prob: float = 0.5,
 ) -> np.ndarray:
-    """Apply small Gaussian coordinate noise and mild isotropic scale jitter."""
-    if jitter_std <= 0.0 or len(x) == 0:
-        return x.astype(np.float32, copy=True)
-    scale = rng.uniform(0.94, 1.06, size=(len(x), 1)).astype(np.float32)
-    noise = rng.normal(0.0, jitter_std, size=x.shape).astype(np.float32)
-    return (x.astype(np.float32) * scale + noise).astype(np.float32)
+    """Apply horizontal x-axis mirroring, mild scale jitter, and Gaussian noise."""
+    if len(x) == 0:
+        return np.asarray(x, dtype=np.float32).copy()
+
+    out = np.asarray(x, dtype=np.float32).copy()
+
+    if mirror_prob > 0.0:
+        flip_mask = rng.random(len(out)) < mirror_prob
+        if np.any(flip_mask):
+            out[flip_mask, 0::3] *= -1.0
+
+    scale = rng.uniform(0.94, 1.06, size=(len(out), 1)).astype(np.float32)
+    out *= scale
+
+    if jitter_std > 0.0:
+        noise = rng.normal(0.0, jitter_std, size=out.shape).astype(np.float32)
+        out += noise
+
+    return out.astype(np.float32)
 
 
 def _build_mlp(
