@@ -6,9 +6,11 @@ on:
   pull_request:
     branches: [main, master]
 
+
 jobs:
   lint_and_test:
     runs-on: ubuntu-latest
+    
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -36,3 +38,16 @@ jobs:
           TF_CPP_MIN_LOG_LEVEL: "2"
           TF_ENABLE_ONEDNN_OPTS: "0"
         run: pytest -q
+
+      - name: Commit and push Ruff fixes
+        run: |
+          if git diff --quiet && git diff --staged --quiet; then
+            echo "No formatting/lint changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "style: auto-fix with ruff"
+          git pull --rebase origin "${{ github.ref_name }}"
+          git push origin "${{ github.ref_name }}"
