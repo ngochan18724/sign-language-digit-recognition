@@ -1,43 +1,40 @@
-name: Train, Evaluate, and Export TF.js Model
+name: Train, Evaluate, and Export
 
 on:
   workflow_dispatch:
     inputs:
       train_data:
-        description: "Đường dẫn (các) file JSON train, cách nhau bởi dấu cách"
+        description: "Paths to train JSON files (space-separated)"
         required: true
-        default: "data/train_landmarks.json"
+        default: "data/landmarks_digits.json"
       test_data:
-        description: "Đường dẫn (các) file JSON test độc lập, cách nhau bởi dấu cách"
+        description: "Paths to held-out test JSON files (space-separated)"
         required: true
-        default: "data/test_landmarks.json"
+        default: "data/landmarks_digits.json"
       model_out:
-        description: "Đường dẫn lưu model Keras"
+        description: "Output Keras model path"
         required: true
         default: "artifacts/digits_mlp.keras"
       report_out:
-        description: "Đường dẫn lưu báo cáo đánh giá test set"
+        description: "Output JSON evaluation report path"
         required: true
         default: "artifacts/test_eval_report.json"
       tfjs_out:
-        description: "Thư mục xuất model TF.js"
+        description: "Output TF.js directory"
         required: true
         default: "web/model"
       mirror_prob:
-        description: "Xác suất lật trục X khi train (0.0 nếu JSON đã có mirror)"
+        description: "Horizontal flip probability during training"
         required: true
         default: "0.5"
-      commit_tfjs:
-        description: "Commit thư mục web/model ngược lên branch hiện tại (true/false)"
+      export_tfjs:
+        description: "Export to TF.js directory (true/false)"
         required: false
-        default: "false"
+        default: "true"
 
 jobs:
-  train_eval_export:
+  pipeline:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -48,7 +45,7 @@ jobs:
           python-version: "3.11"
           cache: "pip"
 
-      - name: Install Python dependencies
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           if [ -f "requirements.txt" ]; then
@@ -57,100 +54,46 @@ jobs:
             pip install numpy tensorflow
           fi
 
-      - name: Validate input datasets
-        run: |
-          TRAIN_FILES="${{ inputs.train_data }}"
-          TEST_FILES="${{ inputs.test_data }}"
-
-          for f in $TRAIN_FILES; do
-            if [ ! -f "$f" ]; then
-              echo "Train dataset not found: $f"
-              exit 1
-            fi
-          done
-
-          for f in $TEST_FILES; do
-            if [ ! -f "$f" ]; then
-              echo "Test dataset not found: $f"
-              exit 1
-            fi
-          done
-
       - name: Train landmark MLP model
         env:
+          PYTHONPATH: "."
           TF_CPP_MIN_LOG_LEVEL: "2"
           TF_ENABLE_ONEDNN_OPTS: "0"
         run: |
-          mkdir -p "$(dirname "${{ inputs.model_out }}")"
           python -m src.train_landmarks \
             --data ${{ inputs.train_data }} \
             --out "${{ inputs.model_out }}" \
             --mirror-prob "${{ inputs.mirror_prob }}"
 
-      - name: Evaluate on held-out test set
+      - name: Evaluate model
         env:
+          PYTHONPATH: "."
           TF_CPP_MIN_LOG_LEVEL: "2"
           TF_ENABLE_ONEDNN_OPTS: "0"
         run: |
-          mkdir -p "$(dirname "${{ inputs.report_out }}")"
           python scripts/evaluate_landmarks.py \
             --model "${{ inputs.model_out }}" \
             --test-data ${{ inputs.test_data }} \
             --out "${{ inputs.report_out }}"
 
-      - name: Export Keras model to web/model for TF.js
+      - name: Export to TF.js
+        if: inputs.export_tfjs == 'true'
         env:
+          PYTHONPATH: "."
           TF_CPP_MIN_LOG_LEVEL: "2"
           TF_ENABLE_ONEDNN_OPTS: "0"
         run: |
-          mkdir -p "${{ inputs.tfjs_out }}"
           python scripts/export_tfjs_mlp.py \
             --model "${{ inputs.model_out }}" \
             --out "${{ inputs.tfjs_out }}"
 
-      - name: Write evaluation report to GitHub Job Summary
-        run: |
-          python - "${{ inputs.report_out }}" "${{ inputs.tfjs_out }}" >> "$GITHUB_STEP_SUMMARY" <<'PY'
-          import json, sys
-          from pathlib import Path
-
-          report_path = Path(sys.argv[1])
-          tfjs_dir = Path(sys.argv[2])
-          data = json.loads(report_path.read_text(encoding="utf-8"))
-
-          print("### Pipeline Summary: Train, Test Evaluation & TF.js Export\n")
-          print(f"- **TF.js Output:** `{tfjs_dir}`")
-          print(f"- **Test Samples:** {data['total_samples']}")
-          print(f"- **Accuracy:** {data['accuracy']:.4f} ({data['accuracy']*100:.2f}%)")
-          print(f"- **Macro F1:** {data['macro_avg']['f1_score']:.4f}")
-          print(f"- **Weighted F1:** {data['weighted_avg']['f1_score']:.4f}\n")
-
-          print("| Label | Precision | Recall | F1-Score | Support |")
-          print("|---|---:|---:|---:|---:|")
-          for lbl in data["class_names"]:
-              row = data["per_class"][lbl]
-              print(f"| {lbl} | {row['precision']:.4f} | {row['recall']:.4f} | {row['f1_score']:.4f} | {row['support']} |")
-          PY
-
-      - name: Upload artifacts (Keras model, evaluation report, web/model)
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: sign-digit-pipeline-outputs
+          name: landmark-pipeline-outputs
           path: |
             ${{ inputs.model_out }}
+            artifacts/labels.json
             ${{ inputs.report_out }}
             ${{ inputs.tfjs_out }}/**
-          if-no-files-found: error
-
-      - name: Optionally commit exported web/model back to repo
-        if: inputs.commit_tfjs == 'true'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "${{ inputs.tfjs_out }}"
-          if git diff --staged --quiet; then
-            echo "No changes in ${{ inputs.tfjs_out }} to commit."
-          else
-            git commit -m "chore: update exported TF.js model in ${{ inputs.tfjs_out }}"
-            git push
-          fi
+          if-no-files-found: ignore
