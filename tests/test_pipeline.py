@@ -1,35 +1,27 @@
+from __future__ import annotations
+
+import json
 from pathlib import Path
 
-import numpy as np
-
-from src.config import DEFAULT_GESTURE_NAMES, IMG_SIZE
-from src.model import build_classifier
-from src.preprocess import extract_roi, preprocess_frame_for_model
+from scripts.evaluate_landmarks import compute_classification_metrics
+from src.preprocess import load_json_datasets, prepare_dataset
 
 
-def test_preprocess_and_roi():
-    frame = np.random.randint(0, 255, size=(480, 640, 3), dtype=np.uint8)
-    roi, box = extract_roi(frame)
-    assert roi.size > 0
-    assert len(box) == 4
+def test_prepare_and_evaluate_metrics(tmp_path: Path) -> None:
+    sample_lm = [0.1 * i for i in range(63)]
+    data = [
+        {"label": "1", "landmarks": sample_lm},
+        {"label": "2", "landmarks": sample_lm},
+        {"label": "none", "landmarks": sample_lm},
+    ]
+    path = tmp_path / "sample.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
 
-    tensor = preprocess_frame_for_model(roi, use_otsu=False, img_size=IMG_SIZE)
-    assert tensor.shape == (1, IMG_SIZE[0], IMG_SIZE[1], 3)
-    assert tensor.dtype == np.float32
-    assert 0.0 <= float(tensor.min()) and float(tensor.max()) <= 1.0
+    loaded = load_json_datasets([path])
+    x, y_true, label_map = prepare_dataset(loaded)
+    class_names = [label_map[i] for i in sorted(label_map.keys(), key=int)]
 
-
-def test_model_save_load_and_predict(tmp_path: Path):
-    model = build_classifier(
-        num_classes=len(DEFAULT_GESTURE_NAMES),
-        img_size=IMG_SIZE,
-        use_pretrained_weights=False,
-    )
-    model_file = tmp_path / "model.keras"
-    model.save(model_file)
-
-    sample = np.full((240, 320, 3), 127, dtype=np.uint8)
-    x = preprocess_frame_for_model(sample, img_size=IMG_SIZE)
-    probs = model.predict(x, verbose=0)[0]
-    assert probs.shape == (len(DEFAULT_GESTURE_NAMES),)
-    assert np.isclose(np.sum(probs), 1.0, atol=1e-4)
+    assert x.shape == (3, 63)
+    metrics = compute_classification_metrics(y_true=y_true, y_pred=y_true, class_names=class_names)
+    assert metrics["accuracy"] == 1.0
+    assert metrics["total_samples"] == 3
