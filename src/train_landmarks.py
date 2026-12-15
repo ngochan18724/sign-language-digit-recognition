@@ -2,165 +2,16 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from tensorflow import keras
 
-CONFUSED_GROUPS: tuple[tuple[str, ...], ...] = (
-    ("8", "9", "none"),
-    ("3", "6", "9", "none"),
-)
-
-
-@dataclass
-class TwoStageTrainingConfig:
-    epochs_group: int = 35
-    epochs_joint: int = 60
-    epochs_finetune: int = 30
-    batch_size: int = 32
-    lr_group: float = 1e-3
-    lr_joint: float = 1e-3
-    lr_finetune: float = 2e-4
-    hard_digit_boost: float = 1.5
-    max_weight_ratio: float = 3.0
-    jitter_std: float = 0.008
-    mirror_prob: float = 0.5
-    seed: int = 42
-
-
-def normalize_landmarks_63(landmarks: Any) -> np.ndarray:
-    """Normalize 21 hand landmarks (63 floats: x, y, z) relative to wrist (0) and middle MCP (9)."""
-    arr = np.asarray(landmarks, dtype=np.float32)
-    if arr.shape == (21, 3):
-        pts = arr
-    elif arr.size == 63:
-        pts = arr.reshape(21, 3)
-    else:
-        raise ValueError(f"Expected 63 landmark values, got shape {arr.shape}")
-
-    wrist = pts[0]
-    mid_mcp = pts[9]
-    scale = max(float(np.linalg.norm(mid_mcp - wrist)), 1e-5)
-    normed = (pts - wrist) / scale
-    return normed.reshape(63).astype(np.float32)
-
-
-def _load_json_datasets(paths: list[Path]) -> list[dict[str, Any]]:
-    """Load and merge samples from one or more JSON dataset files."""
-    merged: list[dict[str, Any]] = []
-    for path in paths:
-        if not path.exists():
-            raise FileNotFoundError(f"Dataset file not found: {path}")
-        with path.open("r", encoding="utf-8") as f:
-            payload = json.load(f)
-
-        if isinstance(payload, list):
-            merged.extend(payload)
-        elif isinstance(payload, dict) and isinstance(payload.get("samples"), list):
-            merged.extend(payload["samples"])
-        else:
-            msg = f"Unsupported dataset format in {path}: expected list or dict with 'samples' list."
-            raise TypeError(msg)
-    return merged
-
-
-def prepare_dataset(
-    raw_samples: list[dict[str, Any]],
-    label_order: list[str] | None = None,
-) -> tuple[np.ndarray, np.ndarray, dict[int, str]]:
-    """Convert raw landmark dictionaries into normalized X, integer y_indices, and {idx: label} map."""
-    features: list[np.ndarray] = []
-    labels: list[str] = []
-
-    for item in raw_samples:
-        if not isinstance(item, dict):
-            continue
-        lbl = str(item.get("label", "")).strip()
-        lm = item.get("landmarks")
-        if not lbl or lm is None:
-            continue
-        vec = normalize_landmarks_63(lm)
-        if not np.all(np.isfinite(vec)):
-            continue
-        features.append(vec)
-        labels.append(lbl)
-
-    if not features:
-        raise ValueError("No valid landmark samples found in dataset.")
-
-    if label_order is None:
-        digits = sorted({lbl for lbl in labels if lbl.isdigit()}, key=int)
-        others = sorted({lbl for lbl in labels if not lbl.isdigit()})
-        ordered = digits + others
-    else:
-        ordered = [str(lbl) for lbl in label_order]
-
-    label_to_idx = {lbl: idx for idx, lbl in enumerate(ordered)}
-    idx_to_label = {idx: lbl for idx, lbl in enumerate(ordered)}
-
-    x_filtered: list[np.ndarray] = []
-    y_filtered: list[int] = []
-    for feat, lbl in zip(features, labels):
-        if lbl in label_to_idx:
-            x_filtered.append(feat)
-            y_filtered.append(label_to_idx[lbl])
-
-    if not x_filtered:
-        raise ValueError("No samples matched the target class labels.")
-
-    x_data = np.vstack(x_filtered).astype(np.float32)
-    y_indices = np.asarray(y_filtered, dtype=np.int64)
-    return x_data, y_indices, idx_to_label
-
-
-def _augment_landmarks(
-    x: np.ndarray,
-    rng: np.random.Generator,
-    jitter_std: float = 0.008,
-    mirror_prob: float = 0.5,
-) -> np.ndarray:
-    """Apply horizontal x-axis mirroring, mild scale jitter, and Gaussian noise."""
-    if len(x) == 0:
-        return np.asarray(x, dtype=np.float32).copy()
-
-    out = np.asarray(x, dtype=np.float32).copy()
-
-    if mirror_prob > 0.0:
-        flip_mask = rng.random(len(out)) < mirror_prob
-        if np.any(flip_mask):
-            out[flip_mask, 0::3] *= -1.0
-
-    scale = rng.uniform(0.94, 1.06, size=(len(out), 1)).astype(np.float32)
-    out *= scale
-
-    if jitter_std > 0.0:
-        noise = rng.normal(0.0, jitter_std, size=out.shape).astype(np.float32)
-        out += noise
-
-    return out.astype(np.float32)
-
-
-def _build_mlp(
-    input_dim: int,
-    num_classes: int,
-    hidden_units: tuple[int, ...] = (128, 64),
-    dropout_rate: float = 0.2,
-    name_prefix: str = "mlp",
-) -> keras.Model:
-    """Build MLP with activations folded into Dense layers for clean TF.js export."""
-    inputs = keras.Input(shape=(input_dim,), name=f"{name_prefix}_input")
-    x = inputs
-    for idx, units in enumerate(hidden_units):
-        x = keras.layers.Dense(units, activation="relu", name=f"dense_{idx}")(x)
-        if dropout_rate > 0.0:
-            x = keras.layers.Dropout(dropout_rate, name=f"dropout_{idx}")(x)
-    outputs = keras.layers.Dense(
-        num_classes, activation="softmax", name="output_probs"
-    )(x)
-    return keras.Model(inputs=inputs, outputs=outputs, name=f"{name_prefix}_model")
+from src.config import CONFUSED_GROUPS, PathConfig, TwoStageTrainingConfig
+from src.landmarks import augment_landmarks
+from src.model import build_mlp
+from src.preprocess import load_json_datasets, prepare_dataset
 
 
 def _compute_class_weights(
@@ -229,17 +80,13 @@ def train_specialist_groups(
         if len(x_sub) < 4:
             continue
 
-        local_remap = {
-            gid: local_idx for local_idx, gid in enumerate(target_global_ids)
-        }
-        y_local = np.array(
-            [local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32
-        )
+        local_remap = {gid: local_idx for local_idx, gid in enumerate(target_global_ids)}
+        y_local = np.array([local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32)
 
         x_aug = np.vstack(
             [
                 x_sub,
-                _augment_landmarks(
+                augment_landmarks(
                     x_sub,
                     rng,
                     jitter_std=cfg.jitter_std,
@@ -249,7 +96,7 @@ def train_specialist_groups(
         )
         y_aug = np.concatenate([y_local, y_local])
 
-        model = _build_mlp(
+        model = build_mlp(
             input_dim=input_dim,
             num_classes=len(target_global_ids),
             hidden_units=(64, 32),
@@ -288,7 +135,7 @@ def train_two_stage_and_finetune(
     input_dim = int(x_data.shape[1])
     confused_labels = {lbl for grp in CONFUSED_GROUPS for lbl in grp}
 
-    model = _build_mlp(
+    model = build_mlp(
         input_dim=input_dim,
         num_classes=num_classes,
         hidden_units=(128, 64),
@@ -306,7 +153,7 @@ def train_two_stage_and_finetune(
                 continue
             src_w, dst_w = src_layer.get_weights(), dst_layer.get_weights()
             if len(src_w) == len(dst_w) and all(
-                a.shape == b.shape for a, b in zip(src_w, dst_w)
+                a.shape == b.shape for a, b in zip(src_w, dst_w, strict=False)
             ):
                 dst_layer.set_weights(src_w)
 
@@ -336,7 +183,7 @@ def train_two_stage_and_finetune(
     x_ft = np.vstack(
         [
             x_data,
-            _augment_landmarks(
+            augment_landmarks(
                 x_data,
                 rng,
                 jitter_std=cfg.jitter_std,
@@ -364,6 +211,7 @@ def train_two_stage_and_finetune(
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    defaults = PathConfig()
     parser = argparse.ArgumentParser(
         description="Train two-stage landmark MLP for sign language digit recognition."
     )
@@ -379,7 +227,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--model-out",
         dest="out_path",
         type=Path,
-        default=Path("artifacts/digits_mlp.keras"),
+        default=defaults.default_model_path,
         help="Output path for the trained Keras model.",
     )
     parser.add_argument(
@@ -446,7 +294,7 @@ def main(argv: list[str] | None = None) -> None:
         seed=args.seed,
     )
 
-    raw_samples = _load_json_datasets(args.data)
+    raw_samples = load_json_datasets(args.data)
     x_data, y_indices, label_map = prepare_dataset(raw_samples)
 
     specialist_models = train_specialist_groups(
