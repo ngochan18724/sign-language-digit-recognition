@@ -35,7 +35,9 @@ def compute_hand_roi_bbox(
     ys = pts[:, 1]
 
     # Support normalized [0, 1] coordinates as well as pixel coordinates
-    is_normalized = float(np.max(np.abs(xs))) <= 1.5 and float(np.max(np.abs(ys))) <= 1.5
+    is_normalized = (
+        float(np.max(np.abs(xs))) <= 1.5 and float(np.max(np.abs(ys))) <= 1.5
+    )
     px_x = xs * float(image_width) if is_normalized else xs
     px_y = ys * float(image_height) if is_normalized else ys
 
@@ -109,8 +111,9 @@ def extract_hand_roi(
     if crop.ndim == 3 and crop.shape[2] == 1:
         crop = np.repeat(crop, 3, axis=2)
 
-    resized = _resize_nearest_rgb(crop.astype(np.uint8, copy=False), cfg.image_size, cfg.image_size)
+    resized = _resize_nearest_rgb(
+        crop.astype(np.uint8, copy=False), cfg.image_size, cfg.image_size
+    )
     if normalize_float:
         return resized.astype(np.float32) / 255.0, (x1, y1, x2, y2)
     return resized.astype(np.uint8), (x1, y1, x2, y2)
-

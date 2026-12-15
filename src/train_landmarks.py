@@ -80,8 +80,12 @@ def train_specialist_groups(
         if len(x_sub) < 4:
             continue
 
-        local_remap = {gid: local_idx for local_idx, gid in enumerate(target_global_ids)}
-        y_local = np.array([local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32)
+        local_remap = {
+            gid: local_idx for local_idx, gid in enumerate(target_global_ids)
+        }
+        y_local = np.array(
+            [local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32
+        )
 
         x_aug = np.vstack(
             [

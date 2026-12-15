@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-
 DEFAULT_LABELS: tuple[str, ...] = (
     "0",
     "1",
