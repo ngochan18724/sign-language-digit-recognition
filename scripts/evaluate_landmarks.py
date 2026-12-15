@@ -35,12 +35,13 @@ def load_test_dataset(
     for path in dataset_paths:
         with path.open("r", encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict) and isinstance(data.get("samples"), list):
-            raw_items.extend(data["samples"])
-        elif isinstance(data, list):
+        if isinstance(data, list):
             raw_items.extend(data)
+        elif isinstance(data, dict) and isinstance(data.get("samples"), list):
+            raw_items.extend(data["samples"])
         else:
-            raise ValueError(f"Unsupported dataset format in {path}")
+            msg = f"Unsupported dataset format in {path}: expected list or dict with 'samples' list."
+            raise TypeError(msg)
 
     features: list[np.ndarray] = []
     labels: list[str] = []
