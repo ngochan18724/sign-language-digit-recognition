@@ -2,24 +2,18 @@ name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main, master]
   pull_request:
-    branches: [ "main" ]
-
-permissions:
-  contents: write
+    branches: [main, master]
 
 jobs:
-  lint-and-test:
+  lint_and_test:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
 
-      - name: Set up Python 3.11
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -28,23 +22,17 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Auto-fix lint & format with ruff
-        run: |
-          ruff check --fix src tests
-          ruff format src tests
-
-      - name: Commit auto-fixes on main push
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet; then
-            git add -A
-            git commit -m "style: auto-fix with ruff"
-            git push
+          pip install ruff pytest numpy
+          if [ -f "requirements.txt" ]; then
+            pip install -r requirements.txt
           fi
 
+      - name: Run Ruff linter
+        run: ruff check src scripts tests
+
       - name: Run unit tests
-        run: PYTHONPATH=. pytest -v
+        env:
+          PYTHONPATH: "."
+          TF_CPP_MIN_LOG_LEVEL: "2"
+          TF_ENABLE_ONEDNN_OPTS: "0"
+        run: pytest -q
