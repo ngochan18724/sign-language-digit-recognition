@@ -1,47 +1,59 @@
-"""Landmark-based classifier model builder for sign language recognition."""
-
 from __future__ import annotations
 
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
 from tensorflow import keras
-from tensorflow.keras import layers
+
+from src.landmarks import normalize_landmarks_63
 
 
-def build_landmark_classifier(
-    input_dim: int,
-    num_classes: int,
-    hidden_units: tuple[int, ...] = (128, 64),
-    dropout_rate: float = 0.25,
-    learning_rate: float = 1e-3,
-) -> keras.Model:
-    """Build and compile a lightweight MLP classifier on normalized hand landmarks.
+class LandmarkClassifier:
+    """Inference wrapper for a trained landmark MLP model and class label list."""
 
-    Args:
-        input_dim: Feature length (e.g. 42 for 21 x (x, y) or 63 for 21 x (x, y, z)).
-        num_classes: Number of target gesture classes.
-        hidden_units: Tuple of dense layer sizes.
-        dropout_rate: Dropout fraction applied after each hidden layer.
-        learning_rate: Adam optimizer learning rate.
-    """
-    if input_dim <= 0:
-        raise ValueError(f"input_dim must be positive, got {input_dim}.")
-    if num_classes < 2:
-        raise ValueError(f"num_classes must be at least 2, got {num_classes}.")
+    def __init__(self, model: keras.Model, class_names: list[str]) -> None:
+        self.model = model
+        self.class_names = [str(c) for c in class_names]
 
-    inputs = keras.Input(shape=(input_dim,), name="landmark_features")
-    x = inputs
+    @classmethod
+    def from_paths(cls, model_path: Path, labels_path: Path | None = None) -> LandmarkClassifier:
+        if not model_path.exists():
+            msg = f"Model file not found: {model_path}"
+            raise FileNotFoundError(msg)
+        model = keras.models.load_model(model_path)
+        num_classes = int(model.output_shape[-1])
 
-    for idx, units in enumerate(hidden_units):
-        x = layers.Dense(units, activation="relu", name=f"dense_{idx}")(x)
-        x = layers.BatchNormalization(name=f"bn_{idx}")(x)
-        if dropout_rate > 0.0:
-            x = layers.Dropout(dropout_rate, name=f"dropout_{idx}")(x)
+        class_names: list[str] | None = None
+        if labels_path and labels_path.exists():
+            with labels_path.open("r", encoding="utf-8") as f:
+                raw_labels: Any = json.load(f)
+            if isinstance(raw_labels, list):
+                class_names = [str(x) for x in raw_labels]
+            elif isinstance(raw_labels, dict):
+                pairs = sorted(raw_labels.items(), key=lambda kv: int(kv[0]))
+                class_names = [str(v) for _, v in pairs]
 
-    outputs = layers.Dense(num_classes, activation="softmax", name="gesture_probs")(x)
+        if not class_names:
+            class_names = [str(i) for i in range(num_classes)]
 
-    model = keras.Model(inputs=inputs, outputs=outputs, name="landmark_mlp")
-    model.compile(
-        optimizer=keras.optimizers.Adam(learning_rate=learning_rate),
-        loss="sparse_categorical_crossentropy",
-        metrics=["accuracy"],
-    )
-    return model
+        return cls(model=model, class_names=class_names)
+
+    def predict_proba(self, landmarks_batch: np.ndarray) -> np.ndarray:
+        arr = np.asarray(landmarks_batch, dtype=np.float32)
+        if arr.ndim == 1:
+            arr = normalize_landmarks_63(arr)[None, :]
+        else:
+            arr = np.vstack([normalize_landmarks_63(item) for item in arr]).astype(np.float32)
+        probs = self.model.predict(arr, verbose=0)
+        return np.asarray(probs, dtype=np.float32)
+
+    def predict_one(self, landmarks: Any, confidence_threshold: float = 0.0) -> tuple[str, float]:
+        probs = self.predict_proba(np.asarray(landmarks, dtype=np.float32))[0]
+        best_idx = int(np.argmax(probs))
+        conf = float(probs[best_idx])
+        label = self.class_names[best_idx] if best_idx < len(self.class_names) else str(best_idx)
+        if conf < confidence_threshold:
+            return "none", conf
+        return label, conf
