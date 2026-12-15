@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from tensorflow import keras
-
 
 CONFUSED_GROUPS: tuple[tuple[str, ...], ...] = (
     ("8", "9", "none"),
@@ -158,7 +157,9 @@ def _build_mlp(
         x = keras.layers.Dense(units, activation="relu", name=f"dense_{idx}")(x)
         if dropout_rate > 0.0:
             x = keras.layers.Dropout(dropout_rate, name=f"dropout_{idx}")(x)
-    outputs = keras.layers.Dense(num_classes, activation="softmax", name="output_probs")(x)
+    outputs = keras.layers.Dense(
+        num_classes, activation="softmax", name="output_probs"
+    )(x)
     return keras.Model(inputs=inputs, outputs=outputs, name=f"{name_prefix}_model")
 
 
@@ -228,8 +229,12 @@ def train_specialist_groups(
         if len(x_sub) < 4:
             continue
 
-        local_remap = {gid: local_idx for local_idx, gid in enumerate(target_global_ids)}
-        y_local = np.array([local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32)
+        local_remap = {
+            gid: local_idx for local_idx, gid in enumerate(target_global_ids)
+        }
+        y_local = np.array(
+            [local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32
+        )
 
         x_aug = np.vstack(
             [
