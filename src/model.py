@@ -1,37 +1,21 @@
-import tensorflow as tf
-from tensorflow.keras import layers, models
-from tensorflow.keras.applications import MobileNetV2
+from __future__ import annotations
 
-from src.config import IMG_SIZE
+from tensorflow import keras
 
 
-def build_classifier(
-    num_classes: int = 10,
-    img_size: tuple[int, int] = IMG_SIZE,
-    use_pretrained_weights: bool = True,
-) -> tf.keras.Model:
-    """Xây dựng mô hình phân loại ký hiệu số dựa trên MobileNetV2."""
-    weights = "imagenet" if use_pretrained_weights else None
-    base_model = MobileNetV2(
-        input_shape=(img_size[0], img_size[1], 3),
-        include_top=False,
-        weights=weights,
-    )
-    base_model.trainable = False
-
-    inputs = layers.Input(shape=(img_size[0], img_size[1], 3))
-    x = base_model(inputs, training=False)
-    x = layers.GlobalAveragePooling2D()(x)
-    x = layers.BatchNormalization()(x)
-    x = layers.Dropout(0.35)(x)
-    x = layers.Dense(128, activation="relu")(x)
-    x = layers.Dropout(0.25)(x)
-    outputs = layers.Dense(num_classes, activation="softmax")(x)
-
-    model = models.Model(inputs=inputs, outputs=outputs, name="sign_digit_classifier")
-    model.compile(
-        optimizer=tf.keras.optimizers.Adam(learning_rate=1e-4),
-        loss="categorical_crossentropy",
-        metrics=["accuracy"],
-    )
-    return model
+def build_mlp(
+    input_dim: int,
+    num_classes: int,
+    hidden_units: tuple[int, ...] = (128, 64),
+    dropout_rate: float = 0.2,
+    name_prefix: str = "mlp",
+) -> keras.Model:
+    """Build MLP with activations folded into Dense layers for clean TF.js export."""
+    inputs = keras.Input(shape=(input_dim,), name=f"{name_prefix}_input")
+    x = inputs
+    for idx, units in enumerate(hidden_units):
+        x = keras.layers.Dense(units, activation="relu", name=f"dense_{idx}")(x)
+        if dropout_rate > 0.0:
+            x = keras.layers.Dropout(dropout_rate, name=f"dropout_{idx}")(x)
+    outputs = keras.layers.Dense(num_classes, activation="softmax", name="output_probs")(x)
+    return keras.Model(inputs=inputs, outputs=outputs, name=f"{name_prefix}_model")
