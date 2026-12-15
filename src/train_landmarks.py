@@ -63,7 +63,8 @@ def _load_json_datasets(paths: list[Path]) -> list[dict[str, Any]]:
         elif isinstance(payload, dict) and isinstance(payload.get("samples"), list):
             merged.extend(payload["samples"])
         else:
-            raise ValueError(f"Unsupported dataset format in {path}")
+            msg = f"Unsupported dataset format in {path}: expected list or dict with 'samples' list."
+            raise TypeError(msg)
     return merged
 
 
