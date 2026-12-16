@@ -66,3 +66,12 @@ def augment_landmarks(
         out += noise
 
     return out.astype(np.float32)
+
+
+NUM_HAND_LANDMARKS = NUM_LANDMARKS
+
+
+def normalize_landmarks(landmarks: Any) -> np.ndarray:
+    """Alias for normalize_landmarks_63 to preserve compatibility with landmark tests."""
+    return normalize_landmarks_63(landmarks)
+
