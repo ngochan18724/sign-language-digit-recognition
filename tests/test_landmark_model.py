@@ -1,29 +1,23 @@
-"""Unit tests for the landmark classifier model."""
+from __future__ import annotations
+
+from pathlib import Path
 
 import numpy as np
-import pytest
 
-from src.landmark_model import build_landmark_classifier
-from src.landmarks import NUM_HAND_LANDMARKS, normalize_landmarks
-
-
-def test_landmark_classifier_forward_pass() -> None:
-    feature_dim = NUM_HAND_LANDMARKS * 3
-    num_classes = 10
-    model = build_landmark_classifier(input_dim=feature_dim, num_classes=num_classes)
-
-    rng = np.random.default_rng(123)
-    raw_batch = rng.normal(size=(4, NUM_HAND_LANDMARKS, 3)).astype(np.float32)
-    features = np.stack([normalize_landmarks(item) for item in raw_batch], axis=0)
-
-    probs = model.predict(features, verbose=0)
-    assert probs.shape == (4, num_classes)
-    assert np.allclose(np.sum(probs, axis=1), 1.0, atol=1e-5)
+from src.landmark_model import LandmarkClassifier
+from src.model import build_mlp
 
 
-def test_landmark_classifier_invalid_args() -> None:
-    with pytest.raises(ValueError, match="input_dim must be positive"):
-        build_landmark_classifier(input_dim=0, num_classes=10)
+def test_landmark_classifier_from_paths_and_predict(tmp_path: Path) -> None:
+    model = build_mlp(input_dim=63, num_classes=3, hidden_units=(16, 8), dropout_rate=0.0)
+    model_path = tmp_path / "tiny.keras"
+    labels_path = tmp_path / "labels.json"
+    model.save(model_path)
+    labels_path.write_text('["0", "1", "none"]', encoding="utf-8")
 
-    with pytest.raises(ValueError, match="num_classes must be at least 2"):
-        build_landmark_classifier(input_dim=42, num_classes=1)
+    clf = LandmarkClassifier.from_paths(model_path=model_path, labels_path=labels_path)
+    sample = np.linspace(0.1, 0.9, 63, dtype=np.float32)
+    label, conf = clf.predict_one(sample, confidence_threshold=0.0)
+
+    assert label in {"0", "1", "none"}
+    assert 0.0 <= conf <= 1.0
