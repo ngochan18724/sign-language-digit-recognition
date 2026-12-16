@@ -61,11 +61,7 @@ def prepare_dataset(
         msg = "No valid landmark samples found in dataset."
         raise ValueError(msg)
 
-    ordered = (
-        infer_label_order(labels)
-        if label_order is None
-        else [str(lbl) for lbl in label_order]
-    )
+    ordered = infer_label_order(labels) if label_order is None else [str(lbl) for lbl in label_order]
     label_to_idx = {lbl: idx for idx, lbl in enumerate(ordered)}
     idx_to_label = {idx: lbl for idx, lbl in enumerate(ordered)}
 
