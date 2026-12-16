@@ -8,7 +8,7 @@ on:
         required: true
         default: "data/landmarks_digits.json"
       test_data:
-        description: "Paths to held-out test JSON files (space-separated)"
+        description: "Paths to test JSON files (space-separated)"
         required: true
         default: "data/landmarks_digits.json"
       model_out:
@@ -55,7 +55,10 @@ jobs:
           if [ -f "requirements.txt" ]; then
             pip install -r requirements.txt
           else
-            pip install numpy tensorflow
+            pip install numpy tensorflow pillow
+          fi
+          if [ "${{ inputs.export_tfjs }}" = "true" ]; then
+            pip install tensorflowjs
           fi
 
       - name: Train landmark MLP model
