@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -29,8 +29,6 @@ def _compute_metrics(
     accuracy = float(np.trace(cm) / total) if total > 0 else 0.0
 
     f1_scores: list[float] = []
-    precisions: list[float] = []
-    recalls: list[float] = []
     supports: list[int] = []
 
     for i in range(num_classes):
@@ -43,8 +41,6 @@ def _compute_metrics(
         rec = float(tp / (tp + fn)) if (tp + fn) > 0 else 0.0
         f1 = float(2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0.0 else 0.0
 
-        precisions.append(prec)
-        recalls.append(rec)
         f1_scores.append(f1)
         supports.append(sup)
 
@@ -68,7 +64,6 @@ def _compute_metrics(
 def _measure_inference(model: keras.Model, x: np.ndarray) -> tuple[np.ndarray, float, float]:
     """Return predicted class indices, average latency in ms/sample, and model size in MB."""
     if len(x) > 0:
-        # Warm-up run on first sample
         _ = model.predict(x[:1], verbose=0)
 
     t0 = time.perf_counter()
