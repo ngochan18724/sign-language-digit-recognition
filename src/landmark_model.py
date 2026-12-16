@@ -58,7 +58,7 @@ class LandmarkClassifier:
             return "none", conf
         return label, conf
 
-def build_landmark_classifier(
+    def build_landmark_classifier(
     input_dim: int = 63,
     num_classes: int = 11,
     hidden_units: tuple[int, ...] = (128, 64),
