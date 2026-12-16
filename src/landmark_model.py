@@ -8,6 +8,30 @@ import numpy as np
 from tensorflow import keras
 
 from src.landmarks import normalize_landmarks_63
+from src.model import build_mlp
+
+
+def build_landmark_classifier(
+    input_dim: int = 63,
+    num_classes: int = 11,
+    hidden_units: tuple[int, ...] = (128, 64),
+    dropout_rate: float = 0.2,
+    learning_rate: float = 1e-3,
+) -> keras.Model:
+    """Build and compile a landmark MLP classifier model."""
+    model = build_mlp(
+        input_dim=input_dim,
+        num_classes=num_classes,
+        hidden_units=hidden_units,
+        dropout_rate=dropout_rate,
+        name_prefix="landmark_classifier",
+    )
+    model.compile(
+        optimizer=keras.optimizers.Adam(learning_rate=learning_rate),
+        loss="sparse_categorical_crossentropy",
+        metrics=["accuracy"],
+    )
+    return model
 
 
 class LandmarkClassifier:
@@ -57,27 +81,3 @@ class LandmarkClassifier:
         if conf < confidence_threshold:
             return "none", conf
         return label, conf
-
-    def build_landmark_classifier(
-        input_dim: int = 63,
-        num_classes: int = 11,
-        hidden_units: tuple[int, ...] = (128, 64),
-        dropout_rate: float = 0.2,
-        learning_rate: float = 1e-3,
-    ) -> keras.Model:
-        """Build and compile a landmark MLP classifier model."""
-        from src.model import build_mlp
-
-        model = build_mlp(
-            input_dim=input_dim,
-            num_classes=num_classes,
-            hidden_units=hidden_units,
-            dropout_rate=dropout_rate,
-            name_prefix="landmark_classifier",
-        )
-        model.compile(
-            optimizer=keras.optimizers.Adam(learning_rate=learning_rate),
-            loss="sparse_categorical_crossentropy",
-            metrics=["accuracy"],
-        )
-        return model
