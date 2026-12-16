@@ -25,9 +25,7 @@ def test_compute_hand_roi_bbox_clips_to_image_bounds() -> None:
 def test_extract_hand_roi_output_shape_and_range() -> None:
     frame = np.full((240, 320, 3), 128, dtype=np.uint8)
     pts = _make_sample_landmarks()
-    roi, bbox = extract_hand_roi(
-        frame, pts, cfg=RoiConfig(image_size=96), normalize_float=True
-    )
+    roi, bbox = extract_hand_roi(frame, pts, cfg=RoiConfig(image_size=96), normalize_float=True)
 
     assert roi.shape == (96, 96, 3)
     assert roi.dtype == np.float32
