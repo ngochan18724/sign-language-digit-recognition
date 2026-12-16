@@ -4,12 +4,28 @@ from pathlib import Path
 
 import numpy as np
 
-from src.landmark_model import LandmarkClassifier
-from src.model import build_mlp
+from src.landmark_model import LandmarkClassifier, build_landmark_classifier
+
+
+def test_build_landmark_classifier_output_shape() -> None:
+    model = build_landmark_classifier(
+        input_dim=63,
+        num_classes=4,
+        hidden_units=(16, 8),
+        dropout_rate=0.0,
+    )
+    x = np.zeros((2, 63), dtype=np.float32)
+    probs = model.predict(x, verbose=0)
+    assert probs.shape == (2, 4)
 
 
 def test_landmark_classifier_from_paths_and_predict(tmp_path: Path) -> None:
-    model = build_mlp(input_dim=63, num_classes=3, hidden_units=(16, 8), dropout_rate=0.0)
+    model = build_landmark_classifier(
+        input_dim=63,
+        num_classes=3,
+        hidden_units=(16, 8),
+        dropout_rate=0.0,
+    )
     model_path = tmp_path / "tiny.keras"
     labels_path = tmp_path / "labels.json"
     model.save(model_path)
