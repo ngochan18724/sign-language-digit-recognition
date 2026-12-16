@@ -17,5 +17,7 @@ def build_mlp(
         x = keras.layers.Dense(units, activation="relu", name=f"dense_{idx}")(x)
         if dropout_rate > 0.0:
             x = keras.layers.Dropout(dropout_rate, name=f"dropout_{idx}")(x)
-    outputs = keras.layers.Dense(num_classes, activation="softmax", name="output_probs")(x)
+    outputs = keras.layers.Dense(
+        num_classes, activation="softmax", name="output_probs"
+    )(x)
     return keras.Model(inputs=inputs, outputs=outputs, name=f"{name_prefix}_model")

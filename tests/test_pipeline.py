@@ -22,6 +22,8 @@ def test_prepare_and_evaluate_metrics(tmp_path: Path) -> None:
     class_names = [label_map[i] for i in sorted(label_map.keys(), key=int)]
 
     assert x.shape == (3, 63)
-    metrics = compute_classification_metrics(y_true=y_true, y_pred=y_true, class_names=class_names)
+    metrics = compute_classification_metrics(
+        y_true=y_true, y_pred=y_true, class_names=class_names
+    )
     assert metrics["accuracy"] == 1.0
     assert metrics["total_samples"] == 3
