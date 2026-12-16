@@ -33,9 +33,7 @@ def mirror_landmarks_63(vec63: Any) -> np.ndarray:
     """Flip horizontal x-coordinates of a 63-D normalized landmark vector."""
     arr = np.asarray(vec63, dtype=np.float32)
     if arr.size != FEATURE_DIM:
-        msg = (
-            f"Expected {FEATURE_DIM} landmark values for mirror, got shape {arr.shape}."
-        )
+        msg = f"Expected {FEATURE_DIM} landmark values for mirror, got shape {arr.shape}."
         raise ValueError(msg)
 
     out = arr.reshape(FEATURE_DIM).copy()
