@@ -1,43 +1,36 @@
-"""Unit tests for hand landmark normalization."""
+from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from src.landmarks import NUM_HAND_LANDMARKS, normalize_landmarks
+from src.landmarks import augment_landmarks, mirror_landmarks_63, normalize_landmarks_63
 
 
-def test_normalize_landmarks_shape_and_range() -> None:
-    raw = np.arange(NUM_HAND_LANDMARKS * 3, dtype=np.float32).reshape(
-        NUM_HAND_LANDMARKS, 3
-    )
-    vec = normalize_landmarks(raw)
+def test_normalize_landmarks_63_scale_and_origin_invariance() -> None:
+    pts = np.zeros((21, 3), dtype=np.float32)
+    pts[0] = [10.0, 20.0, 5.0]
+    pts[9] = [12.0, 20.0, 5.0]
+    pts[8] = [14.0, 24.0, 5.0]
 
-    assert vec.shape == (NUM_HAND_LANDMARKS * 3,)
-    assert vec.dtype == np.float32
-    assert np.allclose(vec[:3], [0.0, 0.0, 0.0])
-    assert np.max(np.abs(vec)) == pytest.approx(1.0)
-
-
-def test_normalize_landmarks_translation_and_scale_invariance() -> None:
-    rng = np.random.default_rng(42)
-    base = rng.normal(size=(NUM_HAND_LANDMARKS, 2)).astype(np.float32)
-    shifted_and_scaled = base * 3.5 + np.array([120.0, -45.0], dtype=np.float32)
-
-    vec_base = normalize_landmarks(base)
-    vec_transformed = normalize_landmarks(shifted_and_scaled)
-
-    assert np.allclose(vec_base, vec_transformed, atol=1e-5)
+    vec = normalize_landmarks_63(pts)
+    assert vec.shape == (63,)
+    assert np.allclose(vec[0:3], [0.0, 0.0, 0.0])
+    assert np.allclose(vec[9 * 3 : 9 * 3 + 3], [1.0, 0.0, 0.0])
+    assert np.allclose(vec[8 * 3 : 8 * 3 + 3], [2.0, 2.0, 0.0])
 
 
-def test_normalize_landmarks_zero_hand() -> None:
-    zeros = np.zeros((NUM_HAND_LANDMARKS, 2), dtype=np.float32)
-    vec = normalize_landmarks(zeros)
+def test_mirror_and_augment_landmarks() -> None:
+    vec = np.arange(63, dtype=np.float32)
+    mirrored = mirror_landmarks_63(vec)
+    assert np.allclose(mirrored[0::3], -vec[0::3])
+    assert np.allclose(mirrored[1::3], vec[1::3])
 
-    assert vec.shape == (NUM_HAND_LANDMARKS * 2,)
-    assert np.all(vec == 0.0)
+    rng = np.random.default_rng(123)
+    batch = np.stack([vec, mirrored], axis=0)
+    aug = augment_landmarks(batch, rng=rng, jitter_std=0.0, mirror_prob=0.0)
+    assert aug.shape == batch.shape
 
 
-def test_normalize_landmarks_invalid_shape() -> None:
-    bad_shape = np.zeros((20, 3), dtype=np.float32)
-    with pytest.raises(ValueError, match="Expected landmarks of shape"):
-        normalize_landmarks(bad_shape)
+def test_normalize_invalid_shape_raises_value_error() -> None:
+    with pytest.raises(ValueError, match="Expected 63 landmark values"):
+        normalize_landmarks_63([1.0, 2.0, 3.0])
