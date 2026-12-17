@@ -138,6 +138,7 @@
     const MODEL_CANDIDATES = ["./model/model.json", "./tfjs_model/model.json", "../tfjs_model/model.json"];
     const AUTO_RECORD_MS = 120;
     const MIN_FRAME_INTERVAL_MS = 45;
+    const JPEG_QUALITY = 0.85;
     const HAND_CONNECTIONS = [
       [0, 1], [1, 2], [2, 3], [3, 4],
       [0, 5], [5, 6], [6, 7], [7, 8],
@@ -173,6 +174,9 @@
     const btnDownload = document.getElementById("btn-download");
     const statusEl = document.getElementById("status");
     const countsEl = document.getElementById("label-counts");
+
+    const captureCanvas = document.createElement("canvas");
+    const captureCtx = captureCanvas.getContext("2d");
 
     let knownLabels = DEFAULT_LABELS.slice();
     const labelCountNodes = {};
@@ -320,6 +324,25 @@
         out[i] = -out[i];
       }
       return out;
+    }
+
+    function captureCurrentFrameDataUrl(mirrorHorizontal = false) {
+      if (!isWebcamOn || !videoEl || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) {
+        return null;
+      }
+      const w = videoEl.videoWidth;
+      const h = videoEl.videoHeight;
+      captureCanvas.width = w;
+      captureCanvas.height = h;
+      captureCtx.save();
+      captureCtx.clearRect(0, 0, w, h);
+      if (mirrorHorizontal) {
+        captureCtx.translate(w, 0);
+        captureCtx.scale(-1, 1);
+      }
+      captureCtx.drawImage(videoEl, 0, 0, w, h);
+      captureCtx.restore();
+      return captureCanvas.toDataURL("image/jpeg", JPEG_QUALITY);
     }
 
     function drawSkeleton(lmList) {
@@ -585,18 +608,22 @@
       const batchId = sampleSeq++;
       const addMirror = chkMirrorAug.checked;
       const batchCount = addMirror ? 2 : 1;
+      const frameDataUrl = captureCurrentFrameDataUrl(false);
 
       samples.push({
         id: batchId,
         label: lbl,
         landmarks: landmarks.slice(),
+        image_data_url: frameDataUrl,
         batchCount,
       });
       if (addMirror) {
+        const mirrorFrameDataUrl = captureCurrentFrameDataUrl(true) || frameDataUrl;
         samples.push({
           id: batchId,
           label: lbl,
           landmarks: mirrorLandmarks63(landmarks),
+          image_data_url: mirrorFrameDataUrl,
           batchCount,
         });
       }
@@ -661,6 +688,7 @@
             id: sampleSeq++,
             label: lbl,
             landmarks: nums,
+            image_data_url: typeof item.image_data_url === "string" ? item.image_data_url : null,
             batchCount: 1,
           });
           importedCount += 1;
@@ -676,7 +704,13 @@
     }
 
     function downloadDataset() {
-      const payload = samples.map(({ label, landmarks }) => ({ label, landmarks }));
+      const payload = samples.map(({ label, landmarks, image_data_url }) => {
+        const entry = { label, landmarks };
+        if (typeof image_data_url === "string" && image_data_url.startsWith("data:image/")) {
+          entry.image_data_url = image_data_url;
+        }
+        return entry;
+      });
       const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -710,17 +744,6 @@
       if (!statusEl.textContent.startsWith("Đã nạp thêm") && !statusEl.textContent.startsWith("Lỗi")) {
         statusEl.textContent = `Webcam: ${camState} | Auto-record: ${arState} | Tổng mẫu: ${samples.length}`;
       }
-    }
-
-    const captureCanvas = document.createElement("canvas");
-    const captureCtx = captureCanvas.getContext("2d");
-
-    function captureVideoFrameJpeg(quality = 0.85) {
-      if (!videoEl || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) return null;
-      captureCanvas.width = videoEl.videoWidth;
-      captureCanvas.height = videoEl.videoHeight;
-      captureCtx.drawImage(videoEl, 0, 0, captureCanvas.width, captureCanvas.height);
-      return captureCanvas.toDataURL("image/jpeg", quality);
     }
 
     rngConf.addEventListener("input", () => {
