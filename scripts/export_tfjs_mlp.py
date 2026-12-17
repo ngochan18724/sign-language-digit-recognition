@@ -8,6 +8,8 @@ from typing import Any
 
 from tensorflow import keras
 
+from src.config import PathConfig
+
 
 def _load_labels_list(labels_path: Path | None, num_classes: int) -> list[str]:
     if labels_path and labels_path.exists():
@@ -56,12 +58,13 @@ def export_to_tfjs(
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    defaults = PathConfig()
     parser = argparse.ArgumentParser(description="Export Keras MLP model to TensorFlow.js.")
     parser.add_argument("--model", type=Path, required=True, help="Input .keras model path.")
     parser.add_argument(
         "--out",
         type=Path,
-        default=Path("web/model"),
+        default=defaults.web_model_dir,
         help="Output directory for TF.js model artifacts.",
     )
     parser.add_argument(
