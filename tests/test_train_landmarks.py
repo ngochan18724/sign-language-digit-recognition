@@ -34,9 +34,7 @@ def test_two_stage_training_smoke(tmp_path: Path) -> None:
             samples.append(
                 {
                     "label": lbl,
-                    "landmarks": _fake_landmarks(
-                        seed_offset=0.02 * (idx + 1) + 0.003 * rep
-                    ),
+                    "landmarks": _fake_landmarks(seed_offset=0.02 * (idx + 1) + 0.003 * rep),
                 }
             )
 
