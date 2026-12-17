@@ -57,9 +57,6 @@ jobs:
           else
             pip install numpy tensorflow pillow
           fi
-          if [ "${{ inputs.export_tfjs }}" = "true" ]; then
-            pip install tensorflowjs
-          fi
 
       - name: Train landmark MLP model
         env:
@@ -83,14 +80,17 @@ jobs:
             --test-data ${{ inputs.test_data }} \
             --out "${{ inputs.report_out }}"
 
-      - name: Export to TF.js
+      - name: Export to TF.js in isolated venv
         if: inputs.export_tfjs == 'true'
         env:
           PYTHONPATH: "."
           TF_CPP_MIN_LOG_LEVEL: "2"
           TF_ENABLE_ONEDNN_OPTS: "0"
         run: |
-          python scripts/export_tfjs_mlp.py \
+          python -m venv .venv-tfjs
+          .venv-tfjs/bin/python -m pip install --upgrade pip
+          .venv-tfjs/bin/pip install --upgrade tensorflowjs "protobuf>=6.31.1,<7"
+          .venv-tfjs/bin/python scripts/export_tfjs_mlp.py \
             --model "${{ inputs.model_out }}" \
             --out "${{ inputs.tfjs_out }}"
 
