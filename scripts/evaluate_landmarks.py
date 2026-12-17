@@ -8,65 +8,10 @@ from typing import Any
 import numpy as np
 from tensorflow import keras
 
+from src.config import PathConfig
 from src.landmarks import normalize_landmarks_63
+from src.metrics import compute_classification_metrics, measure_model_inference
 from src.preprocess import infer_label_order
-
-
-def compute_classification_metrics(
-    y_true: np.ndarray,
-    y_pred: np.ndarray,
-    class_names: list[str],
-) -> dict[str, Any]:
-    """Compute overall accuracy, macro/weighted F1, per-class metrics, and confusion matrix."""
-    num_classes = len(class_names)
-    cm = np.zeros((num_classes, num_classes), dtype=np.int64)
-    for t, p in zip(y_true, y_pred, strict=False):
-        if 0 <= t < num_classes and 0 <= p < num_classes:
-            cm[int(t), int(p)] += 1
-
-    total = int(cm.sum())
-    accuracy = float(np.trace(cm) / total) if total > 0 else 0.0
-
-    per_class: dict[str, dict[str, float | int]] = {}
-    precisions: list[float] = []
-    recalls: list[float] = []
-    f1_scores: list[float] = []
-    supports: list[int] = []
-
-    for i, name in enumerate(class_names):
-        tp = int(cm[i, i])
-        fp = int(cm[:, i].sum() - tp)
-        fn = int(cm[i, :].sum() - tp)
-        sup = int(cm[i, :].sum())
-
-        prec = float(tp / (tp + fp)) if (tp + fp) > 0 else 0.0
-        rec = float(tp / (tp + fn)) if (tp + fn) > 0 else 0.0
-        f1 = float(2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0.0 else 0.0
-
-        precisions.append(prec)
-        recalls.append(rec)
-        f1_scores.append(f1)
-        supports.append(sup)
-        per_class[name] = {
-            "precision": round(prec, 4),
-            "recall": round(rec, 4),
-            "f1": round(f1, 4),
-            "support": sup,
-        }
-
-    sup_arr = np.asarray(supports, dtype=np.float64)
-    weights = sup_arr / sup_arr.sum() if sup_arr.sum() > 0 else np.zeros_like(sup_arr)
-
-    return {
-        "total_samples": total,
-        "accuracy": round(accuracy, 4),
-        "macro_precision": round(float(np.mean(precisions)) if precisions else 0.0, 4),
-        "macro_recall": round(float(np.mean(recalls)) if recalls else 0.0, 4),
-        "macro_f1": round(float(np.mean(f1_scores)) if f1_scores else 0.0, 4),
-        "weighted_f1": round(float(np.sum(np.asarray(f1_scores) * weights)), 4),
-        "per_class": per_class,
-        "confusion_matrix": cm.tolist(),
-    }
 
 
 def _load_test_samples(
@@ -125,6 +70,7 @@ def _resolve_class_names(model: keras.Model, labels_path: Path | None) -> list[s
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    defaults = PathConfig()
     parser = argparse.ArgumentParser(description="Evaluate trained landmark MLP on test data.")
     parser.add_argument("--model", type=Path, required=True, help="Path to .keras model.")
     parser.add_argument(
@@ -143,7 +89,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--out",
         type=Path,
-        default=Path("artifacts/test_eval_report.json"),
+        default=defaults.default_report_path,
         help="Output JSON path for evaluation report.",
     )
     return parser.parse_args(argv)
@@ -160,8 +106,7 @@ def main(argv: list[str] | None = None) -> None:
     class_names = _resolve_class_names(model, labels_path)
 
     x_test, y_true = _load_test_samples(args.test_data, class_names=class_names)
-    probs = model.predict(x_test, verbose=0)
-    y_pred = np.argmax(probs, axis=-1)
+    y_pred, ms_per_sample, total_params, size_mb = measure_model_inference(model, x_test)
 
     report = compute_classification_metrics(
         y_true=y_true,
@@ -169,6 +114,9 @@ def main(argv: list[str] | None = None) -> None:
         class_names=class_names,
     )
     report["classes"] = class_names
+    report["latency_ms_per_sample"] = ms_per_sample
+    report["total_params"] = total_params
+    report["weights_size_mb"] = size_mb
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8") as f:
@@ -177,7 +125,8 @@ def main(argv: list[str] | None = None) -> None:
     print(
         f"Accuracy: {report['accuracy']:.4f} | "
         f"Macro F1: {report['macro_f1']:.4f} | "
-        f"Weighted F1: {report['weighted_f1']:.4f}"
+        f"Weighted F1: {report['weighted_f1']:.4f} | "
+        f"Latency: {report['latency_ms_per_sample']:.3f} ms/sample"
     )
     print(f"Saved evaluation report to {args.out}")
 
