@@ -10,7 +10,11 @@ from scripts.benchmark_models import run_benchmark
 from src.landmark_model import build_landmark_classifier
 from src.metrics import compute_classification_metrics, format_comparison_table
 from src.preprocess import load_json_datasets, prepare_dataset
-from src.train_vision import VisionTrainingConfig, build_roi_classifier, train_vision_model
+from src.train_vision import (
+    VisionTrainingConfig,
+    build_roi_classifier,
+    train_vision_model,
+)
 
 
 def test_compute_classification_metrics_per_class_and_macro() -> None:
@@ -38,7 +42,7 @@ def test_benchmark_landmark_and_vision_models(tmp_path: Path) -> None:
     lm_path.write_text(json.dumps(lm_samples), encoding="utf-8")
 
     raw = load_json_datasets([lm_path])
-    x_lm, _y_lm, lm_map = prepare_dataset(raw)
+    _x_lm, _y_lm, lm_map = prepare_dataset(raw)
     lm_model = build_landmark_classifier(
         input_dim=63,
         num_classes=len(lm_map),
