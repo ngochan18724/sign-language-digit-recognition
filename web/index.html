@@ -366,21 +366,37 @@
         modelStatusEl.textContent = "Model: Không tìm thấy thư viện tfjs";
         return;
       }
+
+      const errors = [];
       for (const url of MODEL_CANDIDATES) {
         try {
-          tfModel = await tf.loadGraphModel(url);
+          let loaded = null;
+          try {
+            loaded = await tf.loadGraphModel(url);
+          } catch (graphErr) {
+            loaded = await tf.loadLayersModel(url);
+            void graphErr;
+          }
+
+          tfModel = loaded;
           activeLabels = DEFAULT_LABELS.slice();
           await tryLoadOptionalLabels(url);
+
           const outShape = tfModel.outputs?.[0]?.shape;
           const outDim = Array.isArray(outShape) ? outShape[outShape.length - 1] : null;
           if (typeof outDim === "number" && outDim > 0 && outDim !== activeLabels.length) {
             activeLabels = Array.from({ length: outDim }, (_, i) => DEFAULT_LABELS[i] ?? String(i));
           }
-          modelStatusEl.textContent = `Model: Đã nạp GraphModel từ ${url} (${activeLabels.length} lớp)`;
+
+          modelStatusEl.textContent = `Model: Đã nạp từ ${url} (${activeLabels.length} lớp)`;
           return;
-        } catch (_) {}
+        } catch (err) {
+          errors.push(`${url}: ${err?.message || err}`);
+        }
       }
-      modelStatusEl.textContent = "Model: Không tìm thấy model.json (kiểm tra lại đường dẫn)";
+
+      console.error("TF.js load errors:", errors);
+      modelStatusEl.textContent = `Model: Không nạp được model.json (${errors[0] || "kiểm tra đường dẫn"})`;
     }
 
     function predictCurrentLandmarks() {
@@ -394,11 +410,21 @@
         return;
       }
 
-      const probs = tf.tidy(() => {
+      let probs = [];
+      tf.tidy(() => {
         const input = tf.tensor2d([latestLandmarks], [1, 63], "float32");
-        const out = tfModel.predict(input);
-        return Array.from(out.dataSync());
+        const rawOut = tfModel.predict(input);
+        const outTensor = Array.isArray(rawOut) ? rawOut[0] : rawOut;
+        probs = outTensor ? Array.from(outTensor.dataSync()) : [];
       });
+
+      if (!probs.length) {
+        predLabelEl.textContent = "--";
+        predConfEl.textContent = "Độ tin cậy: --%";
+        predRawEl.textContent = "(Raw: --)";
+        resetSentenceTracker();
+        return;
+      }
 
       let bestIdx = 0;
       for (let i = 1; i < probs.length; i++) {
