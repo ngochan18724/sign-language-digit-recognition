@@ -42,9 +42,7 @@ class LandmarkClassifier:
         self.class_names = [str(c) for c in class_names]
 
     @classmethod
-    def from_paths(
-        cls, model_path: Path, labels_path: Path | None = None
-    ) -> LandmarkClassifier:
+    def from_paths(cls, model_path: Path, labels_path: Path | None = None) -> LandmarkClassifier:
         if not model_path.exists():
             msg = f"Model file not found: {model_path}"
             raise FileNotFoundError(msg)
@@ -66,28 +64,20 @@ class LandmarkClassifier:
 
         return cls(model=model, class_names=class_names)
 
-    def predict_proba(self, landmarks_batch: np.ndarray) -> np.ndarray:
+    def predict_proba(self, landmarks_batch: Any) -> np.ndarray:
         arr = np.asarray(landmarks_batch, dtype=np.float32)
-        if arr.ndim == 1:
-            arr = normalize_landmarks_63(arr)[None, :]
+        if arr.ndim == 1 or (arr.ndim == 2 and arr.shape == (21, 3)):
+            batch = normalize_landmarks_63(arr)[None, :]
         else:
-            arr = np.vstack([normalize_landmarks_63(item) for item in arr]).astype(
-                np.float32
-            )
-        probs = self.model.predict(arr, verbose=0)
+            batch = np.vstack([normalize_landmarks_63(item) for item in arr]).astype(np.float32)
+        probs = self.model.predict(batch, verbose=0)
         return np.asarray(probs, dtype=np.float32)
 
-    def predict_one(
-        self, landmarks: Any, confidence_threshold: float = 0.0
-    ) -> tuple[str, float]:
-        probs = self.predict_proba(np.asarray(landmarks, dtype=np.float32))[0]
+    def predict_one(self, landmarks: Any, confidence_threshold: float = 0.0) -> tuple[str, float]:
+        probs = self.predict_proba(landmarks)[0]
         best_idx = int(np.argmax(probs))
         conf = float(probs[best_idx])
-        label = (
-            self.class_names[best_idx]
-            if best_idx < len(self.class_names)
-            else str(best_idx)
-        )
+        label = self.class_names[best_idx] if best_idx < len(self.class_names) else str(best_idx)
         if conf < confidence_threshold:
             return "none", conf
         return label, conf
