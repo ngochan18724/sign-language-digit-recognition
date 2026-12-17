@@ -3,6 +3,9 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -36,13 +39,27 @@ def export_to_tfjs(
     model = keras.models.load_model(model_path)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    try:
-        import tensorflowjs as tfjs  # type: ignore[import-not-found]
-    except ImportError as exc:
-        msg = "tensorflowjs package is required to export TF.js models. Install `tensorflowjs`."
-        raise ImportError(msg) from exc
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        saved_model_dir = Path(tmp_dir) / "saved_model"
+        model.export(str(saved_model_dir))
 
-    tfjs.converters.save_keras_model(model, str(out_dir))
+        converter_bin = Path(sys.executable).parent / "tensorflowjs_converter"
+        if converter_bin.exists():
+            cmd = [
+                str(converter_bin),
+                "--input_format=tf_saved_model",
+                "--output_format=tfjs_layers_model",
+                str(saved_model_dir),
+                str(out_dir),
+            ]
+            subprocess.run(cmd, check=True)
+        else:
+            import tensorflowjs as tfjs  # type: ignore[import-not-found]
+
+            if hasattr(tfjs.converters, "convert_tf_saved_model"):
+                tfjs.converters.convert_tf_saved_model(str(saved_model_dir), str(out_dir))
+            else:
+                tfjs.converters.save_keras_model(model, str(out_dir))
 
     inferred_labels_src = labels_path or model_path.with_name("labels.json")
     dst_labels = out_dir / "labels.json"
