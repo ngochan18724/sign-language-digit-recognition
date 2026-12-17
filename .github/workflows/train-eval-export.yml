@@ -89,7 +89,7 @@ jobs:
         run: |
           python -m venv .venv-tfjs
           .venv-tfjs/bin/python -m pip install --upgrade pip
-          .venv-tfjs/bin/pip install --upgrade tensorflowjs "protobuf>=6.31.1,<7"
+          .venv-tfjs/bin/pip install "numpy<2.0" "tensorflowjs==4.20.0" "protobuf>=4.25,<7"
           .venv-tfjs/bin/python scripts/export_tfjs_mlp.py \
             --model "${{ inputs.model_out }}" \
             --out "${{ inputs.tfjs_out }}"
