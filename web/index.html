@@ -712,6 +712,17 @@
       }
     }
 
+    const captureCanvas = document.createElement("canvas");
+    const captureCtx = captureCanvas.getContext("2d");
+
+    function captureVideoFrameJpeg(quality = 0.85) {
+      if (!videoEl || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) return null;
+      captureCanvas.width = videoEl.videoWidth;
+      captureCanvas.height = videoEl.videoHeight;
+      captureCtx.drawImage(videoEl, 0, 0, captureCanvas.width, captureCanvas.height);
+      return captureCanvas.toDataURL("image/jpeg", quality);
+    }
+
     rngConf.addEventListener("input", () => {
       lblConf.textContent = Number(rngConf.value).toFixed(2);
     });
