@@ -368,14 +368,15 @@
       }
       for (const url of MODEL_CANDIDATES) {
         try {
-          tfModel = await tf.loadLayersModel(url);
+          tfModel = await tf.loadGraphModel(url);
           activeLabels = DEFAULT_LABELS.slice();
           await tryLoadOptionalLabels(url);
-          const outDim = tfModel.outputs?.[0]?.shape?.slice(-1)?.[0];
+          const outShape = tfModel.outputs?.[0]?.shape;
+          const outDim = Array.isArray(outShape) ? outShape[outShape.length - 1] : null;
           if (typeof outDim === "number" && outDim > 0 && outDim !== activeLabels.length) {
             activeLabels = Array.from({ length: outDim }, (_, i) => DEFAULT_LABELS[i] ?? String(i));
           }
-          modelStatusEl.textContent = `Model: Đã nạp từ ${url} (${activeLabels.length} lớp)`;
+          modelStatusEl.textContent = `Model: Đã nạp GraphModel từ ${url} (${activeLabels.length} lớp)`;
           return;
         } catch (_) {}
       }
