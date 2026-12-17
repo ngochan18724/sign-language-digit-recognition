@@ -31,7 +31,7 @@ def export_to_tfjs(
     out_dir: Path,
     labels_path: Path | None = None,
 ) -> Path:
-    """Export Keras model to TensorFlow.js format and write labels.json alongside model.json."""
+    """Export Keras model to TensorFlow.js graph format and copy labels.json."""
     if not model_path.exists():
         msg = f"Keras model not found: {model_path}"
         raise FileNotFoundError(msg)
@@ -48,7 +48,7 @@ def export_to_tfjs(
             cmd = [
                 str(converter_bin),
                 "--input_format=tf_saved_model",
-                "--output_format=tfjs_layers_model",
+                "--output_format=tfjs_graph_model",
                 str(saved_model_dir),
                 str(out_dir),
             ]
