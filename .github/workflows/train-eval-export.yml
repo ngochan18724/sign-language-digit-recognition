@@ -81,7 +81,7 @@ jobs:
             --out "${{ inputs.report_out }}"
 
       - name: Export to TF.js in isolated venv
-        if: inputs.export_tfjs == 'true'
+        if: ${{ inputs.export_tfjs == 'true' }}
         env:
           PYTHONPATH: "."
           TF_CPP_MIN_LOG_LEVEL: "2"
@@ -92,6 +92,9 @@ jobs:
           .venv-tfjs/bin/pip install --upgrade "numpy<2.0" "tensorflowjs==4.20.0"
           .venv-tfjs/bin/pip install "protobuf>=6.31.1,<7"
           .venv-tfjs/bin/python -c "import google.protobuf; print('Protobuf:', google.protobuf.__version__)"
+          .venv-tfjs/bin/python scripts/export_tfjs_mlp.py \
+            --model "${{ inputs.model_out }}" \
+            --out "${{ inputs.tfjs_out }}"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
