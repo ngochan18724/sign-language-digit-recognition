@@ -47,9 +47,7 @@ def _compute_class_weights(
     if median_w > 0.0 and max_weight_ratio > 0.0:
         upper = median_w * max_weight_ratio
         lower = median_w / max_weight_ratio
-        raw_weights = {
-            int(idx): float(np.clip(w, lower, upper)) for idx, w in raw_weights.items()
-        }
+        raw_weights = {int(idx): float(np.clip(w, lower, upper)) for idx, w in raw_weights.items()}
 
     mean_w = float(np.mean(list(raw_weights.values())))
     if mean_w > 0.0:
@@ -80,12 +78,8 @@ def train_specialist_groups(
         if len(x_sub) < 4:
             continue
 
-        local_remap = {
-            gid: local_idx for local_idx, gid in enumerate(target_global_ids)
-        }
-        y_local = np.array(
-            [local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32
-        )
+        local_remap = {gid: local_idx for local_idx, gid in enumerate(target_global_ids)}
+        y_local = np.array([local_remap[int(gid)] for gid in y_sub_global], dtype=np.int32)
 
         x_aug = np.vstack(
             [
@@ -240,54 +234,18 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Optional path to save class label ordering JSON (defaults next to model).",
     )
-    parser.add_argument(
-        "--mirror-prob",
-        type=float,
-        default=0.5,
-        help="Probability of horizontal x-axis mirroring during augmentation (0.0 to 1.0).",
-    )
-    parser.add_argument(
-        "--jitter-std",
-        type=float,
-        default=0.008,
-        help="Gaussian noise standard deviation for landmark augmentation.",
-    )
-    parser.add_argument(
-        "--batch-size",
-        type=int,
-        default=32,
-        help="Mini-batch size for training and fine-tuning.",
-    )
-    parser.add_argument(
-        "--epochs-group",
-        type=int,
-        default=35,
-        help="Epochs per confused-digit specialist group.",
-    )
-    parser.add_argument(
-        "--epochs-joint",
-        type=int,
-        default=60,
-        help="Epochs for joint full-class training.",
-    )
-    parser.add_argument(
-        "--epochs-finetune",
-        type=int,
-        default=30,
-        help="Epochs for augmented fine-tuning.",
-    )
-    parser.add_argument(
-        "--seed",
-        type=int,
-        default=42,
-        help="Random seed for augmentation and weight initialization.",
-    )
+    parser.add_argument("--mirror-prob", type=float, default=0.5)
+    parser.add_argument("--jitter-std", type=float, default=0.008)
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--epochs-group", type=int, default=35)
+    parser.add_argument("--epochs-joint", type=int, default=60)
+    parser.add_argument("--epochs-finetune", type=int, default=30)
+    parser.add_argument("--seed", type=int, default=42)
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> None:
     args = _parse_args(argv)
-
     cfg = TwoStageTrainingConfig(
         epochs_group=args.epochs_group,
         epochs_joint=args.epochs_joint,
