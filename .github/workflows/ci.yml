@@ -43,7 +43,7 @@ jobs:
           TF_ENABLE_ONEDNN_OPTS: "0"
         run: pytest -q
 
-      - name: Export MLP model to TensorFlow.js in isolated venv
+      - name: Smoke-test TF.js export in isolated venv
         env:
           PYTHONPATH: "."
           TF_CPP_MIN_LOG_LEVEL: "2"
@@ -52,5 +52,15 @@ jobs:
           python -m venv .venv-tfjs
           .venv-tfjs/bin/python -m pip install --upgrade pip
           .venv-tfjs/bin/pip install --upgrade tensorflowjs "protobuf>=6.31.1,<7"
-          .venv-tfjs/bin/python -c "import google.protobuf; print('Export venv protobuf:', google.protobuf.__version__)"
-          .venv-tfjs/bin/python scripts/export_tfjs_mlp.py
+
+          MODEL_PATH="artifacts/digits_mlp.keras"
+          if [ ! -f "$MODEL_PATH" ]; then
+            MODEL_PATH="/tmp/ci_landmark_mlp.keras"
+            .venv-tfjs/bin/python -c '
+          from src.landmark_model import build_landmark_classifier
+          m = build_landmark_classifier(input_dim=63, num_classes=11, hidden_units=(16, 8), dropout_rate=0.0)
+          m.save("/tmp/ci_landmark_mlp.keras")
+          '
+          fi
+
+          .venv-tfjs/bin/python scripts/export_tfjs_mlp.py --model "$MODEL_PATH" --out /tmp/ci_tfjs_out
