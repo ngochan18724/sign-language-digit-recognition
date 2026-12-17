@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 from tensorflow import keras
 
-from src.config import RoiConfig
+from src.config import PathConfig, RoiConfig
 from src.preprocess import infer_label_order
 from src.vision_roi import extract_hand_roi
 
@@ -60,9 +60,7 @@ def build_roi_classifier(
 ) -> keras.Model:
     """Build lightweight MobileNetV2 classifier for hand ROI images."""
     inputs = keras.Input(shape=(image_size, image_size, 3), name="roi_image")
-    x = keras.layers.Rescaling(scale=2.0, offset=-1.0, name="to_mobilenet_range")(
-        inputs
-    )
+    x = keras.layers.Rescaling(scale=2.0, offset=-1.0, name="to_mobilenet_range")(inputs)
     backbone = keras.applications.MobileNetV2(
         input_shape=(image_size, image_size, 3),
         include_top=False,
@@ -89,14 +87,16 @@ def load_roi_records(
     with manifest_path.open("r", encoding="utf-8") as f:
         payload: Any = json.load(f)
 
-    items = (
-        payload["samples"]
-        if isinstance(payload, dict) and "samples" in payload
-        else payload
-    )
+    items = payload["samples"] if isinstance(payload, dict) and "samples" in payload else payload
     if not isinstance(items, list):
         msg = f"Unsupported ROI manifest format in {manifest_path}"
         raise TypeError(msg)
+
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        msg = "Pillow is required to load ROI images from disk. Install `pillow`."
+        raise ImportError(msg) from exc
 
     base_dir = manifest_path.parent
     rois: list[np.ndarray] = []
@@ -117,12 +117,6 @@ def load_roi_records(
         if not img_path.exists():
             continue
 
-        try:
-            from PIL import Image
-        except ImportError as exc:
-            msg = "Pillow is required to load ROI images from disk. Install `pillow`."
-            raise ImportError(msg) from exc
-
         with Image.open(img_path) as im:
             rgb = np.asarray(im.convert("RGB"), dtype=np.uint8)
 
@@ -134,11 +128,7 @@ def load_roi_records(
         msg = "No valid ROI image samples could be loaded."
         raise ValueError(msg)
 
-    ordered = (
-        infer_label_order(labels)
-        if label_order is None
-        else [str(x) for x in label_order]
-    )
+    ordered = infer_label_order(labels) if label_order is None else [str(x) for x in label_order]
     label_to_idx = {name: idx for idx, name in enumerate(ordered)}
     idx_to_label = {idx: name for idx, name in enumerate(ordered)}
 
@@ -197,14 +187,13 @@ def train_vision_model(
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    defaults = PathConfig()
     parser = argparse.ArgumentParser(description="Train Direct ROI Vision model.")
-    parser.add_argument(
-        "--manifest", type=Path, required=True, help="JSON manifest path."
-    )
+    parser.add_argument("--manifest", type=Path, required=True, help="JSON manifest path.")
     parser.add_argument(
         "--out",
         type=Path,
-        default=Path("artifacts/vision_roi.keras"),
+        default=defaults.default_vision_model_path,
         help="Output path for trained ROI model.",
     )
     parser.add_argument("--image-size", type=int, default=128, help="Square ROI size.")
