@@ -30,8 +30,10 @@ class PathConfig:
     artifacts_dir: Path = Path("artifacts")
     web_model_dir: Path = Path("web/model")
     default_model_path: Path = Path("artifacts/digits_mlp.keras")
+    default_vision_model_path: Path = Path("artifacts/vision_roi.keras")
     default_labels_path: Path = Path("artifacts/labels.json")
     default_report_path: Path = Path("artifacts/test_eval_report.json")
+    default_benchmark_path: Path = Path("artifacts/benchmark_report.json")
 
 
 @dataclass
